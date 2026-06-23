@@ -1,0 +1,4 @@
+time_records.db
+*.db-journal
+__pycache__/
+
