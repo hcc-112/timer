@@ -3,17 +3,50 @@
 from __future__ import annotations
 
 import csv
+import logging
 import sqlite3
 import tkinter as tk
 from dataclasses import dataclass
 from datetime import datetime
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
-from typing import List, Optional, Sequence
+from tkinter import filedialog, messagebox
+from types import TracebackType
+from typing import Callable, List, Optional, Sequence
+
+from desktop_style import DesktopActions, build_desktop, open_edit_dialog
 
 
 APP_TITLE = "时间记录器"
 DEFAULT_DB_PATH = Path(__file__).resolve().with_name("time_records.db")
+DEFAULT_LOG_PATH = Path(__file__).resolve().with_name("time_recorder.log")
+LOGGER = logging.getLogger("time_recorder")
+
+
+def configure_logging(log_path: Path = DEFAULT_LOG_PATH) -> None:
+    """Write useful diagnostics to a bounded UTF-8 log file."""
+    if LOGGER.handlers:
+        return
+
+    LOGGER.setLevel(logging.INFO)
+    try:
+        handler: logging.Handler = RotatingFileHandler(
+            str(log_path),
+            maxBytes=512 * 1024,
+            backupCount=2,
+            encoding="utf-8",
+        )
+    except OSError:
+        # The application should still open when its directory is read-only.
+        handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter(
+            "%(asctime)s | %(levelname)s | %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+    )
+    LOGGER.addHandler(handler)
+    LOGGER.propagate = False
 
 
 @dataclass(frozen=True)
@@ -23,6 +56,7 @@ class TimeRecord:
     start_time: datetime
     end_time: datetime
     duration_seconds: float
+    note: str = ""
 
 
 class TimeRecordStore:
@@ -30,9 +64,16 @@ class TimeRecordStore:
 
     def __init__(self, database_path: Path) -> None:
         self.database_path = Path(database_path)
-        self.connection = sqlite3.connect(str(self.database_path))
-        self.connection.execute("PRAGMA foreign_keys = ON")
-        self._create_tables()
+        # A short timeout prevents a locked database from making the desktop
+        # appear frozen for SQLite's five-second default wait.
+        self.connection = sqlite3.connect(str(self.database_path), timeout=0.5)
+        try:
+            self.connection.execute("PRAGMA foreign_keys = ON")
+            self.connection.execute("PRAGMA busy_timeout = 500")
+            self._create_tables()
+        except Exception:
+            self.connection.close()
+            raise
 
     def _create_tables(self) -> None:
         with self.connection:
@@ -44,10 +85,22 @@ class TimeRecordStore:
                     start_time TEXT NOT NULL,
                     end_time TEXT NOT NULL,
                     duration_seconds REAL NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 )
                 """
             )
+            columns = {
+                row[1]
+                for row in self.connection.execute(
+                    "PRAGMA table_info(time_records)"
+                ).fetchall()
+            }
+            if "note" not in columns:
+                self.connection.execute(
+                    "ALTER TABLE time_records "
+                    "ADD COLUMN note TEXT NOT NULL DEFAULT ''"
+                )
             self.connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS app_state (
@@ -80,7 +133,10 @@ class TimeRecordStore:
             )
 
     def record_click(
-        self, name: str, clicked_at: Optional[datetime] = None
+        self,
+        name: str,
+        clicked_at: Optional[datetime] = None,
+        note: str = "",
     ) -> Optional[TimeRecord]:
         """Set the first click, or save an interval ending at this click."""
         current_click = clicked_at or datetime.now().astimezone()
@@ -93,6 +149,7 @@ class TimeRecordStore:
         clean_name = name.strip()
         if not clean_name:
             raise ValueError("请输入时间段名称。")
+        clean_note = note.strip()
 
         duration_seconds = max(
             0.0, (current_click - previous_click).total_seconds()
@@ -101,14 +158,15 @@ class TimeRecordStore:
             cursor = self.connection.execute(
                 """
                 INSERT INTO time_records(
-                    name, start_time, end_time, duration_seconds, created_at
-                ) VALUES (?, ?, ?, ?, ?)
+                    name, start_time, end_time, duration_seconds, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
                     clean_name,
                     previous_click.isoformat(),
                     current_click.isoformat(),
                     duration_seconds,
+                    clean_note,
                     datetime.now().astimezone().isoformat(),
                 ),
             )
@@ -126,26 +184,85 @@ class TimeRecordStore:
             start_time=previous_click,
             end_time=current_click,
             duration_seconds=duration_seconds,
+            note=clean_note,
         )
 
     def list_records(self) -> List[TimeRecord]:
         rows = self.connection.execute(
             """
-            SELECT id, name, start_time, end_time, duration_seconds
+            SELECT id, name, start_time, end_time, duration_seconds, note
             FROM time_records
             ORDER BY id DESC
             """
         ).fetchall()
-        return [
-            TimeRecord(
-                record_id=row[0],
-                name=row[1],
-                start_time=datetime.fromisoformat(row[2]),
-                end_time=datetime.fromisoformat(row[3]),
-                duration_seconds=row[4],
+        return [self._record_from_row(row) for row in rows]
+
+    def get_record(self, record_id: int) -> Optional[TimeRecord]:
+        row = self.connection.execute(
+            """
+            SELECT id, name, start_time, end_time, duration_seconds, note
+            FROM time_records
+            WHERE id = ?
+            """,
+            (record_id,),
+        ).fetchone()
+        return self._record_from_row(row) if row else None
+
+    @staticmethod
+    def _record_from_row(row: Sequence[object]) -> TimeRecord:
+        return TimeRecord(
+            record_id=int(row[0]),
+            name=str(row[1]),
+            start_time=datetime.fromisoformat(str(row[2])),
+            end_time=datetime.fromisoformat(str(row[3])),
+            duration_seconds=float(row[4]),
+            note=str(row[5]),
+        )
+
+    def update_record(
+        self,
+        record_id: int,
+        name: str,
+        start_time: datetime,
+        end_time: datetime,
+        note: str = "",
+    ) -> TimeRecord:
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("请输入时间段名称。")
+        if end_time < start_time:
+            raise ValueError("结束时间不能早于开始时间。")
+
+        clean_note = note.strip()
+        duration_seconds = (end_time - start_time).total_seconds()
+        with self.connection:
+            cursor = self.connection.execute(
+                """
+                UPDATE time_records
+                SET name = ?, start_time = ?, end_time = ?,
+                    duration_seconds = ?, note = ?
+                WHERE id = ?
+                """,
+                (
+                    clean_name,
+                    start_time.isoformat(),
+                    end_time.isoformat(),
+                    duration_seconds,
+                    clean_note,
+                    record_id,
+                ),
             )
-            for row in rows
-        ]
+        if cursor.rowcount == 0:
+            raise ValueError("记录不存在或已被删除。")
+
+        return TimeRecord(
+            record_id=record_id,
+            name=clean_name,
+            start_time=start_time,
+            end_time=end_time,
+            duration_seconds=duration_seconds,
+            note=clean_note,
+        )
 
     def delete_records(self, record_ids: Sequence[int]) -> None:
         with self.connection:
@@ -169,97 +286,122 @@ def format_duration(total_seconds: float) -> str:
     return "{:02d}:{:02d}:{:02d}".format(hours, minutes, seconds)
 
 
+def parse_edited_datetime(value: str, original: datetime) -> datetime:
+    """Parse a displayed local time while preserving its original timezone."""
+    clean_value = value.strip()
+    if clean_value == format_datetime(original):
+        return original
+    try:
+        parsed = datetime.strptime(clean_value, "%Y-%m-%d %H:%M:%S")
+    except ValueError as error:
+        raise ValueError("时间格式应为：年-月-日 时:分:秒。") from error
+    if original.tzinfo is not None:
+        parsed = parsed.replace(tzinfo=original.tzinfo, fold=original.fold)
+    return parsed
+
+
 class TimeRecorderApp:
     def __init__(self, root: tk.Tk, store: TimeRecordStore) -> None:
         self.root = root
         self.store = store
         self.name_var = tk.StringVar()
+        self.note_var = tk.StringVar()
         self.status_var = tk.StringVar()
+        self._busy = False
+        self._closing = False
 
-        self.root.title(APP_TITLE)
-        self.root.geometry("900x560")
-        self.root.minsize(720, 440)
+        widgets = build_desktop(
+            root,
+            APP_TITLE,
+            self.name_var,
+            self.note_var,
+            self.status_var,
+            DesktopActions(
+                record=self.record_current_time,
+                edit=self.edit_record,
+                delete=self.delete_selected,
+                reset=self.reset_start,
+                export=self.export_csv,
+            ),
+        )
+        self.tree = widgets.tree
+        self.name_entry = widgets.name_entry
+        self.action_buttons = widgets.action_buttons
+
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-
-        self._build_ui()
+        self.root.report_callback_exception = self.report_callback_exception
         self._refresh_records()
         self._refresh_status()
 
-    def _build_ui(self) -> None:
-        outer = ttk.Frame(self.root, padding=18)
-        outer.pack(fill=tk.BOTH, expand=True)
-        outer.columnconfigure(0, weight=1)
-        outer.rowconfigure(3, weight=1)
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        for button in self.action_buttons:
+            button.state(["disabled"] if busy else ["!disabled"])
+        if not busy and not self._closing:
+            self.name_entry.focus_set()
 
-        title = ttk.Label(outer, text=APP_TITLE, font=("Microsoft YaHei UI", 20, "bold"))
-        title.grid(row=0, column=0, sticky=tk.W, pady=(0, 14))
+    def _run_action(self, action_name: str, action: Callable[[], None]) -> None:
+        """Run one button action with feedback and uniform error handling."""
+        if self._busy or self._closing:
+            return
 
-        controls = ttk.Frame(outer)
-        controls.grid(row=1, column=0, sticky=tk.EW)
-        controls.columnconfigure(1, weight=1)
+        self._set_busy(True)
+        self.root.update_idletasks()
+        try:
+            action()
+        except ValueError as error:
+            LOGGER.warning("%s未执行：%s", action_name, error)
+            messagebox.showwarning(APP_TITLE, str(error), parent=self.root)
+        except Exception as error:
+            LOGGER.exception("%s失败", action_name)
+            self.status_var.set("{}失败；详细信息已写入错误日志。".format(action_name))
+            messagebox.showerror(
+                APP_TITLE,
+                "{}失败：{}\n\n错误日志：{}".format(
+                    action_name,
+                    error or error.__class__.__name__,
+                    DEFAULT_LOG_PATH,
+                ),
+                parent=self.root,
+            )
+        finally:
+            if not self._closing:
+                self._set_busy(False)
 
-        ttk.Label(controls, text="时间段名称：").grid(row=0, column=0, sticky=tk.W)
-        name_entry = ttk.Entry(controls, textvariable=self.name_var, font=("Microsoft YaHei UI", 11))
-        name_entry.grid(row=0, column=1, sticky=tk.EW, padx=(8, 12))
-        name_entry.bind("<Return>", lambda _event: self.record_current_time())
-        name_entry.focus_set()
-
-        ttk.Button(
-            controls,
-            text="记录当前时间",
-            command=self.record_current_time,
-        ).grid(row=0, column=2, ipady=6)
-
-        status = ttk.Label(
-            outer,
-            textvariable=self.status_var,
-            foreground="#2557a7",
-            font=("Microsoft YaHei UI", 10),
+    def report_callback_exception(
+        self,
+        exception_type: type,
+        error: BaseException,
+        traceback: Optional[TracebackType],
+    ) -> None:
+        """Make otherwise invisible Tk callback errors visible and persistent."""
+        LOGGER.error(
+            "未处理的界面回调异常",
+            exc_info=(exception_type, error, traceback),
         )
-        status.grid(row=2, column=0, sticky=tk.W, pady=(12, 12))
-
-        table_frame = ttk.Frame(outer)
-        table_frame.grid(row=3, column=0, sticky=tk.NSEW)
-        table_frame.columnconfigure(0, weight=1)
-        table_frame.rowconfigure(0, weight=1)
-
-        columns = ("name", "start", "end", "duration")
-        self.tree = ttk.Treeview(
-            table_frame,
-            columns=columns,
-            show="headings",
-            selectmode="extended",
-        )
-        self.tree.heading("name", text="名称")
-        self.tree.heading("start", text="开始时间")
-        self.tree.heading("end", text="结束时间")
-        self.tree.heading("duration", text="时长")
-        self.tree.column("name", width=220, minwidth=120)
-        self.tree.column("start", width=180, minwidth=150, anchor=tk.CENTER)
-        self.tree.column("end", width=180, minwidth=150, anchor=tk.CENTER)
-        self.tree.column("duration", width=100, minwidth=90, anchor=tk.CENTER)
-        self.tree.grid(row=0, column=0, sticky=tk.NSEW)
-
-        scrollbar = ttk.Scrollbar(table_frame, orient=tk.VERTICAL, command=self.tree.yview)
-        scrollbar.grid(row=0, column=1, sticky=tk.NS)
-        self.tree.configure(yscrollcommand=scrollbar.set)
-
-        actions = ttk.Frame(outer)
-        actions.grid(row=4, column=0, sticky=tk.EW, pady=(12, 0))
-        ttk.Button(actions, text="删除选中记录", command=self.delete_selected).pack(side=tk.LEFT)
-        ttk.Button(actions, text="重新设置起点", command=self.reset_start).pack(side=tk.LEFT, padx=8)
-        ttk.Button(actions, text="导出 CSV", command=self.export_csv).pack(side=tk.RIGHT)
+        self.status_var.set("界面操作失败；详细信息已写入错误日志。")
+        try:
+            messagebox.showerror(
+                APP_TITLE,
+                "界面操作失败：{}\n\n错误日志：{}".format(
+                    error or exception_type.__name__,
+                    DEFAULT_LOG_PATH,
+                ),
+                parent=self.root,
+            )
+        except tk.TclError:
+            LOGGER.exception("显示错误提示框时失败")
 
     def record_current_time(self) -> None:
+        self._run_action("记录当前时间", self._record_current_time)
+
+    def _record_current_time(self) -> None:
         clicked_at = datetime.now().astimezone()
-        try:
-            record = self.store.record_click(self.name_var.get(), clicked_at)
-        except ValueError as error:
-            messagebox.showwarning(APP_TITLE, str(error), parent=self.root)
-            return
-        except sqlite3.Error as error:
-            messagebox.showerror(APP_TITLE, "保存失败：{}".format(error), parent=self.root)
-            return
+        record = self.store.record_click(
+            self.name_var.get(),
+            clicked_at,
+            note=self.note_var.get(),
+        )
 
         if record is None:
             self.status_var.set(
@@ -269,6 +411,7 @@ class TimeRecorderApp:
             )
         else:
             self.name_var.set("")
+            self.note_var.set("")
             self._refresh_records()
             self.status_var.set(
                 "已保存“{}”（{}），本次点击已成为下一个时间段的起点。".format(
@@ -288,21 +431,72 @@ class TimeRecorderApp:
                     format_datetime(record.start_time),
                     format_datetime(record.end_time),
                     format_duration(record.duration_seconds),
+                    record.note,
                 ),
             )
+
+    def edit_record(self, record_id: str) -> None:
+        self._run_action(
+            "修改记录",
+            lambda: self._edit_record(int(record_id)),
+        )
+
+    def _edit_record(self, record_id: int) -> None:
+        record = self.store.get_record(record_id)
+        if record is None:
+            raise ValueError("记录不存在或已被删除。")
+
+        def save_changes(
+            name: str,
+            start_text: str,
+            end_text: str,
+            note: str,
+        ) -> None:
+            updated = self.store.update_record(
+                record_id,
+                name,
+                parse_edited_datetime(start_text, record.start_time),
+                parse_edited_datetime(end_text, record.end_time),
+                note,
+            )
+            self._refresh_records()
+            item_id = str(updated.record_id)
+            if self.tree.exists(item_id):
+                self.tree.selection_set(item_id)
+                self.tree.see(item_id)
+            self.status_var.set(
+                "已修改“{}”（{}）。".format(
+                    updated.name,
+                    format_duration(updated.duration_seconds),
+                )
+            )
+
+        open_edit_dialog(
+            self.root,
+            name=record.name,
+            start_time=format_datetime(record.start_time),
+            end_time=format_datetime(record.end_time),
+            note=record.note,
+            save=save_changes,
+        )
 
     def _refresh_status(self) -> None:
         previous_click = self.store.get_previous_click()
         if previous_click is None:
-            self.status_var.set("尚未设置起点，请点击一次“记录当前时间”。")
+            self.status_var.set(
+                "尚未设置起点，请点击一次“记录当前时间”；双击已有记录可修改。"
+            )
         else:
             self.status_var.set(
-                "当前起点：{}。输入名称后点击即可保存时间段。".format(
+                "当前起点：{}。输入名称后点击保存；双击记录可修改。".format(
                     format_datetime(previous_click)
                 )
             )
 
     def delete_selected(self) -> None:
+        self._run_action("删除记录", self._delete_selected)
+
+    def _delete_selected(self) -> None:
         selected = self.tree.selection()
         if not selected:
             messagebox.showinfo(APP_TITLE, "请先选择要删除的记录。", parent=self.root)
@@ -317,6 +511,9 @@ class TimeRecorderApp:
         self._refresh_records()
 
     def reset_start(self) -> None:
+        self._run_action("重新设置起点", self._reset_start)
+
+    def _reset_start(self) -> None:
         if not messagebox.askyesno(
             APP_TITLE,
             "清除当前起点吗？已有时间段不会被删除。",
@@ -327,6 +524,9 @@ class TimeRecorderApp:
         self._refresh_status()
 
     def export_csv(self) -> None:
+        self._run_action("导出 CSV", self._export_csv)
+
+    def _export_csv(self) -> None:
         records = self.store.list_records()
         if not records:
             messagebox.showinfo(APP_TITLE, "当前没有可导出的记录。", parent=self.root)
@@ -343,43 +543,63 @@ class TimeRecorderApp:
         if not target:
             return
 
-        try:
-            with open(target, "w", newline="", encoding="utf-8-sig") as csv_file:
-                writer = csv.writer(csv_file)
-                writer.writerow(("名称", "开始时间", "结束时间", "时长", "时长（秒）"))
-                for record in reversed(records):
-                    writer.writerow(
-                        (
-                            record.name,
-                            format_datetime(record.start_time),
-                            format_datetime(record.end_time),
-                            format_duration(record.duration_seconds),
-                            "{:.3f}".format(record.duration_seconds),
-                        )
+        with open(target, "w", newline="", encoding="utf-8-sig") as csv_file:
+            writer = csv.writer(csv_file)
+            writer.writerow(
+                ("名称", "开始时间", "结束时间", "时长", "时长（秒）", "备注")
+            )
+            for record in reversed(records):
+                writer.writerow(
+                    (
+                        record.name,
+                        format_datetime(record.start_time),
+                        format_datetime(record.end_time),
+                        format_duration(record.duration_seconds),
+                        "{:.3f}".format(record.duration_seconds),
+                        record.note,
                     )
-        except OSError as error:
-            messagebox.showerror(APP_TITLE, "导出失败：{}".format(error), parent=self.root)
-            return
+                )
 
         messagebox.showinfo(APP_TITLE, "导出完成。", parent=self.root)
 
     def on_close(self) -> None:
-        self.store.close()
-        self.root.destroy()
+        if self._closing:
+            return
+        self._closing = True
+        try:
+            self.store.close()
+        except Exception:
+            LOGGER.exception("关闭数据库时失败")
+        finally:
+            self.root.destroy()
 
 
 def main() -> None:
-    root = tk.Tk()
+    configure_logging()
+    LOGGER.info("时间记录器启动")
+
+    try:
+        root = tk.Tk()
+    except Exception:
+        LOGGER.exception("创建桌面窗口失败")
+        return
+
     try:
         store = TimeRecordStore(DEFAULT_DB_PATH)
-    except sqlite3.Error as error:
-        messagebox.showerror(APP_TITLE, "无法打开数据文件：{}".format(error), parent=root)
+        TimeRecorderApp(root, store)
+    except Exception as error:
+        LOGGER.exception("初始化应用失败")
+        messagebox.showerror(
+            APP_TITLE,
+            "启动失败：{}\n\n错误日志：{}".format(error, DEFAULT_LOG_PATH),
+            parent=root,
+        )
         root.destroy()
         return
-    TimeRecorderApp(root, store)
+
     root.mainloop()
+    LOGGER.info("时间记录器退出")
 
 
 if __name__ == "__main__":
     main()
-
