@@ -56,6 +56,8 @@ class TimeRecord:
     start_time: datetime
     end_time: datetime
     duration_seconds: float
+    tag_name: str = ""
+    tag_color: str = "#DBEAFE"
     note: str = ""
 
 
@@ -85,6 +87,8 @@ class TimeRecordStore:
                     start_time TEXT NOT NULL,
                     end_time TEXT NOT NULL,
                     duration_seconds REAL NOT NULL,
+                    tag_name TEXT NOT NULL DEFAULT '',
+                    tag_color TEXT NOT NULL DEFAULT '#DBEAFE',
                     note TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 )
@@ -96,10 +100,22 @@ class TimeRecordStore:
                     "PRAGMA table_info(time_records)"
                 ).fetchall()
             }
+            # Keep old databases usable: adding nullable/defaulted columns lets
+            # existing rows open without a manual migration step.
             if "note" not in columns:
                 self.connection.execute(
                     "ALTER TABLE time_records "
                     "ADD COLUMN note TEXT NOT NULL DEFAULT ''"
+                )
+            if "tag_name" not in columns:
+                self.connection.execute(
+                    "ALTER TABLE time_records "
+                    "ADD COLUMN tag_name TEXT NOT NULL DEFAULT ''"
+                )
+            if "tag_color" not in columns:
+                self.connection.execute(
+                    "ALTER TABLE time_records "
+                    "ADD COLUMN tag_color TEXT NOT NULL DEFAULT '#DBEAFE'"
                 )
             self.connection.execute(
                 """
@@ -136,6 +152,8 @@ class TimeRecordStore:
         self,
         name: str,
         clicked_at: Optional[datetime] = None,
+        tag_name: str = "",
+        tag_color: str = "#DBEAFE",
         note: str = "",
     ) -> Optional[TimeRecord]:
         """Set the first click, or save an interval ending at this click."""
@@ -149,6 +167,10 @@ class TimeRecordStore:
         clean_name = name.strip()
         if not clean_name:
             raise ValueError("请输入时间段名称。")
+        # Tags are optional. Persist an empty label, but always keep a color so
+        # editing an untagged row can show a selected default color immediately.
+        clean_tag_name = tag_name.strip()
+        clean_tag_color = tag_color.strip() or "#DBEAFE"
         clean_note = note.strip()
 
         duration_seconds = max(
@@ -158,14 +180,17 @@ class TimeRecordStore:
             cursor = self.connection.execute(
                 """
                 INSERT INTO time_records(
-                    name, start_time, end_time, duration_seconds, note, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    name, start_time, end_time, duration_seconds,
+                    tag_name, tag_color, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     clean_name,
                     previous_click.isoformat(),
                     current_click.isoformat(),
                     duration_seconds,
+                    clean_tag_name,
+                    clean_tag_color,
                     clean_note,
                     datetime.now().astimezone().isoformat(),
                 ),
@@ -184,13 +209,16 @@ class TimeRecordStore:
             start_time=previous_click,
             end_time=current_click,
             duration_seconds=duration_seconds,
+            tag_name=clean_tag_name,
+            tag_color=clean_tag_color,
             note=clean_note,
         )
 
     def list_records(self) -> List[TimeRecord]:
         rows = self.connection.execute(
             """
-            SELECT id, name, start_time, end_time, duration_seconds, note
+            SELECT id, name, start_time, end_time, duration_seconds,
+                   tag_name, tag_color, note
             FROM time_records
             ORDER BY id DESC
             """
@@ -200,7 +228,8 @@ class TimeRecordStore:
     def get_record(self, record_id: int) -> Optional[TimeRecord]:
         row = self.connection.execute(
             """
-            SELECT id, name, start_time, end_time, duration_seconds, note
+            SELECT id, name, start_time, end_time, duration_seconds,
+                   tag_name, tag_color, note
             FROM time_records
             WHERE id = ?
             """,
@@ -216,7 +245,9 @@ class TimeRecordStore:
             start_time=datetime.fromisoformat(str(row[2])),
             end_time=datetime.fromisoformat(str(row[3])),
             duration_seconds=float(row[4]),
-            note=str(row[5]),
+            tag_name=str(row[5]),
+            tag_color=str(row[6]),
+            note=str(row[7]),
         )
 
     def update_record(
@@ -225,6 +256,8 @@ class TimeRecordStore:
         name: str,
         start_time: datetime,
         end_time: datetime,
+        tag_name: str = "",
+        tag_color: str = "#DBEAFE",
         note: str = "",
     ) -> TimeRecord:
         clean_name = name.strip()
@@ -233,6 +266,8 @@ class TimeRecordStore:
         if end_time < start_time:
             raise ValueError("结束时间不能早于开始时间。")
 
+        clean_tag_name = tag_name.strip()
+        clean_tag_color = tag_color.strip() or "#DBEAFE"
         clean_note = note.strip()
         duration_seconds = (end_time - start_time).total_seconds()
         with self.connection:
@@ -240,7 +275,7 @@ class TimeRecordStore:
                 """
                 UPDATE time_records
                 SET name = ?, start_time = ?, end_time = ?,
-                    duration_seconds = ?, note = ?
+                    duration_seconds = ?, tag_name = ?, tag_color = ?, note = ?
                 WHERE id = ?
                 """,
                 (
@@ -248,6 +283,8 @@ class TimeRecordStore:
                     start_time.isoformat(),
                     end_time.isoformat(),
                     duration_seconds,
+                    clean_tag_name,
+                    clean_tag_color,
                     clean_note,
                     record_id,
                 ),
@@ -261,6 +298,8 @@ class TimeRecordStore:
             start_time=start_time,
             end_time=end_time,
             duration_seconds=duration_seconds,
+            tag_name=clean_tag_name,
+            tag_color=clean_tag_color,
             note=clean_note,
         )
 
@@ -305,6 +344,8 @@ class TimeRecorderApp:
         self.root = root
         self.store = store
         self.name_var = tk.StringVar()
+        self.tag_var = tk.StringVar()
+        self.tag_color_var = tk.StringVar(value="#DBEAFE")
         self.note_var = tk.StringVar()
         self.status_var = tk.StringVar()
         self._busy = False
@@ -314,6 +355,8 @@ class TimeRecorderApp:
             root,
             APP_TITLE,
             self.name_var,
+            self.tag_var,
+            self.tag_color_var,
             self.note_var,
             self.status_var,
             DesktopActions(
@@ -400,6 +443,8 @@ class TimeRecorderApp:
         record = self.store.record_click(
             self.name_var.get(),
             clicked_at,
+            tag_name=self.tag_var.get(),
+            tag_color=self.tag_color_var.get(),
             note=self.note_var.get(),
         )
 
@@ -411,6 +456,7 @@ class TimeRecorderApp:
             )
         else:
             self.name_var.set("")
+            self.tag_var.set("")
             self.note_var.set("")
             self._refresh_records()
             self.status_var.set(
@@ -422,17 +468,23 @@ class TimeRecorderApp:
     def _refresh_records(self) -> None:
         self.tree.delete(*self.tree.get_children())
         for record in self.store.list_records():
+            # ttk.Treeview supports row tags, not per-cell backgrounds, so the
+            # tag color is applied to the whole row as the clearest visual cue.
+            tag_id = "tag_color_{}".format(record.tag_color.lstrip("#"))
+            self.tree.tag_configure(tag_id, background=record.tag_color)
             self.tree.insert(
                 "",
                 tk.END,
                 iid=str(record.record_id),
                 values=(
                     record.name,
+                    record.tag_name,
                     format_datetime(record.start_time),
                     format_datetime(record.end_time),
                     format_duration(record.duration_seconds),
                     record.note,
                 ),
+                tags=(tag_id,) if record.tag_name else (),
             )
 
     def edit_record(self, record_id: str) -> None:
@@ -450,6 +502,8 @@ class TimeRecorderApp:
             name: str,
             start_text: str,
             end_text: str,
+            tag_name: str,
+            tag_color: str,
             note: str,
         ) -> None:
             updated = self.store.update_record(
@@ -457,6 +511,8 @@ class TimeRecorderApp:
                 name,
                 parse_edited_datetime(start_text, record.start_time),
                 parse_edited_datetime(end_text, record.end_time),
+                tag_name,
+                tag_color,
                 note,
             )
             self._refresh_records()
@@ -476,6 +532,8 @@ class TimeRecorderApp:
             name=record.name,
             start_time=format_datetime(record.start_time),
             end_time=format_datetime(record.end_time),
+            tag_name=record.tag_name,
+            tag_color=record.tag_color,
             note=record.note,
             save=save_changes,
         )
@@ -546,12 +604,14 @@ class TimeRecorderApp:
         with open(target, "w", newline="", encoding="utf-8-sig") as csv_file:
             writer = csv.writer(csv_file)
             writer.writerow(
-                ("名称", "开始时间", "结束时间", "时长", "时长（秒）", "备注")
+                ("名称", "标签", "标签颜色", "开始时间", "结束时间", "时长", "时长（秒）", "备注")
             )
             for record in reversed(records):
                 writer.writerow(
                     (
                         record.name,
+                        record.tag_name,
+                        record.tag_color,
                         format_datetime(record.start_time),
                         format_datetime(record.end_time),
                         format_duration(record.duration_seconds),

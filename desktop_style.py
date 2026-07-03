@@ -9,7 +9,7 @@ from __future__ import annotations
 import tkinter as tk
 from dataclasses import dataclass
 from tkinter import messagebox, ttk
-from typing import Callable, Tuple
+from typing import Callable, Sequence, Tuple
 
 
 WINDOW_SIZE = "780x560"
@@ -25,6 +25,16 @@ ACCENT_SOFT = "#DBEAFE"      # Secondary blue fill
 DANGER = "#DC2626"           # Delete action
 BORDER = "#BFDBFE"           # Button border
 SEPARATOR = "#D1D5DB"        # Neutral separators
+# Preset colors keep the UI simple and make stored values predictable; a free
+# color picker would add little value for quick click-based records.
+TAG_COLORS = (
+    ("蓝", "#DBEAFE"),
+    ("绿", "#DCFCE7"),
+    ("黄", "#FEF9C3"),
+    ("粉", "#FCE7F3"),
+    ("橙", "#FFEDD5"),
+    ("灰", "#E5E7EB"),
+)
 
 
 @dataclass(frozen=True)
@@ -206,6 +216,47 @@ class BrutalistText(tk.Frame):
         return self.text.get(index1, index2)
 
 
+def _build_color_picker(
+    parent: tk.Widget,
+    color_var: tk.StringVar,
+    colors: Sequence[tuple[str, str]] = TAG_COLORS,
+) -> tk.Frame:
+    """Create the small shared swatch picker used by the main form and editor."""
+    picker = tk.Frame(parent, bg=BACKGROUND)
+
+    def choose(color: str) -> None:
+        color_var.set(color)
+        for button in buttons:
+            selected = button.color == color
+            button.config(
+                relief="solid" if selected else "flat",
+                bd=1 if selected else 0,
+                text="✓" if selected else "",
+            )
+
+    buttons = []
+    for label, color in colors:
+        button = tk.Button(
+            picker,
+            text="",
+            width=2,
+            bg=color,
+            activebackground=color,
+            bd=0,
+            relief="flat",
+            highlightbackground="#9CA3AF",
+            highlightthickness=1,
+            cursor="hand2",
+            command=lambda value=color: choose(value),
+        )
+        button.color = color
+        button.pack(side=tk.LEFT, padx=(0, 6))
+        buttons.append(button)
+
+    choose(color_var.get() or colors[0][1])
+    return picker
+
+
 def _configure_theme(root: tk.Tk) -> None:
     style = ttk.Style(root)
     if "clam" in style.theme_names():
@@ -254,6 +305,8 @@ def build_desktop(
     root: tk.Tk,
     title_text: str,
     name_var: tk.StringVar,
+    tag_var: tk.StringVar,
+    tag_color_var: tk.StringVar,
     note_var: tk.StringVar,
     status_var: tk.StringVar,
     actions: DesktopActions,
@@ -282,6 +335,7 @@ def build_desktop(
     )
     controls.pack(fill=tk.X, padx=0, pady=0)
     controls.columnconfigure(1, weight=1)
+    controls.columnconfigure(3, weight=1)
 
     # Row 1: Time Interval Name
     label = tk.Label(
@@ -300,8 +354,27 @@ def build_desktop(
         fg=TEXT,
         font=(FONT_FAMILY, 10),
     )
-    name_entry.grid(row=0, column=1, sticky=tk.EW, padx=(8, 12), pady=(8, 4))
+    name_entry.grid(row=0, column=1, sticky=tk.EW, padx=(8, 10), pady=(8, 4))
     name_entry.bind("<Return>", lambda _event: actions.record())
+
+    tag_label = tk.Label(
+        controls,
+        text="标签：",
+        bg=BACKGROUND,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10, "bold"),
+    )
+    tag_label.grid(row=0, column=2, sticky=tk.W, pady=(8, 4), padx=(0, 0))
+
+    tag_entry = BrutalistEntry(
+        controls,
+        textvariable=tag_var,
+        bg=PANEL,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10),
+    )
+    tag_entry.grid(row=0, column=3, sticky=tk.EW, padx=(8, 12), pady=(8, 4))
+    tag_entry.bind("<Return>", lambda _event: actions.record())
 
     # Row 2: Notes/Remarks
     note_label = tk.Label(
@@ -320,8 +393,20 @@ def build_desktop(
         fg=TEXT,
         font=(FONT_FAMILY, 10),
     )
-    note_entry.grid(row=1, column=1, sticky=tk.EW, padx=(8, 12), pady=(4, 8))
+    note_entry.grid(row=1, column=1, sticky=tk.EW, padx=(8, 10), pady=(4, 8))
     note_entry.bind("<Return>", lambda _event: actions.record())
+
+    color_label = tk.Label(
+        controls,
+        text="颜色：",
+        bg=BACKGROUND,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10, "bold"),
+    )
+    color_label.grid(row=1, column=2, sticky=tk.W, pady=(4, 8), padx=(0, 0))
+
+    color_picker = _build_color_picker(controls, tag_color_var)
+    color_picker.grid(row=1, column=3, sticky=tk.W, padx=(8, 12), pady=(4, 8))
 
     # Row 1-2 Span: Tall Vibrant Blue Record Button on the right
     record_button = BrutalistButton(
@@ -332,7 +417,7 @@ def build_desktop(
         fg="#FFFFFF",
         font=(FONT_FAMILY, 10, "bold"),
     )
-    record_button.grid(row=0, column=2, rowspan=2, sticky=tk.NSEW, padx=(4, 12), pady=8)
+    record_button.grid(row=0, column=4, rowspan=2, sticky=tk.NSEW, padx=(4, 12), pady=8)
 
     # 2. Status Row (displays the last recorded time)
     status_frame = tk.Frame(outer, bg=BACKGROUND)
@@ -366,7 +451,7 @@ def build_desktop(
     table_frame.columnconfigure(0, weight=1)
     table_frame.rowconfigure(0, weight=1)
 
-    columns = ("name", "start", "end", "duration", "note")
+    columns = ("name", "tag", "start", "end", "duration", "note")
     tree = ttk.Treeview(
         table_frame,
         columns=columns,
@@ -374,15 +459,17 @@ def build_desktop(
         selectmode="extended",
     )
     tree.heading("name", text="名称")
+    tree.heading("tag", text="标签")
     tree.heading("start", text="开始时间")
     tree.heading("end", text="结束时间")
     tree.heading("duration", text="时长")
     tree.heading("note", text="备注")
-    tree.column("name", width=140, minwidth=100)
+    tree.column("name", width=120, minwidth=90)
+    tree.column("tag", width=90, minwidth=70, anchor=tk.CENTER)
     tree.column("start", width=140, minwidth=120, anchor=tk.CENTER)
     tree.column("end", width=140, minwidth=120, anchor=tk.CENTER)
     tree.column("duration", width=90, minwidth=80, anchor=tk.CENTER)
-    tree.column("note", width=220, minwidth=100)
+    tree.column("note", width=180, minwidth=100)
     tree.grid(row=0, column=0, sticky=tk.NSEW)
 
     def edit_double_clicked_row(event: tk.Event) -> str:
@@ -443,8 +530,10 @@ def open_edit_dialog(
     name: str,
     start_time: str,
     end_time: str,
+    tag_name: str,
+    tag_color: str,
     note: str,
-    save: Callable[[str, str, str, str], None],
+    save: Callable[[str, str, str, str, str, str], None],
 ) -> None:
     """Open a modal editor styled with Neo-Brutalist aesthetics."""
     dialog = tk.Toplevel(root)
@@ -456,6 +545,8 @@ def open_edit_dialog(
     name_var = tk.StringVar(value=name)
     start_var = tk.StringVar(value=start_time)
     end_var = tk.StringVar(value=end_time)
+    tag_var = tk.StringVar(value=tag_name)
+    tag_color_var = tk.StringVar(value=tag_color or TAG_COLORS[0][1])
 
     # Wrap container in a light shadow frame / normal border
     panel_shadow = tk.Frame(dialog, bg=BACKGROUND)
@@ -475,6 +566,7 @@ def open_edit_dialog(
         ("名称：", name_var),
         ("开始时间：", start_var),
         ("结束时间：", end_var),
+        ("标签：", tag_var),
     )
     entries = []
     for row_index, (label_text, variable) in enumerate(fields):
@@ -516,7 +608,24 @@ def open_edit_dialog(
         fg=MUTED_TEXT,
         font=(FONT_FAMILY, 9),
     )
-    hint.grid(row=3, column=1, sticky=tk.W, pady=(4, 0), padx=(8, 0))
+    hint.grid(row=4, column=1, sticky=tk.W, pady=(4, 0), padx=(8, 0))
+
+    tk.Label(
+        panel,
+        text="颜色：",
+        bg=BACKGROUND,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10, "bold"),
+    ).grid(
+        row=5,
+        column=0,
+        sticky=tk.W,
+        pady=(10, 0),
+        padx=(12, 0),
+    )
+
+    color_picker = _build_color_picker(panel, tag_color_var)
+    color_picker.grid(row=5, column=1, sticky=tk.W, pady=(10, 0), padx=(8, 12))
 
     tk.Label(
         panel,
@@ -525,7 +634,7 @@ def open_edit_dialog(
         fg=TEXT,
         font=(FONT_FAMILY, 10, "bold"),
     ).grid(
-        row=4,
+        row=6,
         column=0,
         sticky=tk.NW,
         pady=(10, 0),
@@ -541,10 +650,11 @@ def open_edit_dialog(
         fg=TEXT,
         font=(FONT_FAMILY, 10),
     )
-    note_text.grid(row=4, column=1, sticky=tk.EW, pady=(10, 0), padx=(8, 12))
+    note_text.grid(row=6, column=1, sticky=tk.EW, pady=(10, 0), padx=(8, 12))
+    note_text.insert("1.0", note)
 
     buttons = tk.Frame(panel, bg=BACKGROUND)
-    buttons.grid(row=5, column=0, columnspan=2, sticky=tk.E, pady=(16, 12), padx=(0, 12))
+    buttons.grid(row=7, column=0, columnspan=2, sticky=tk.E, pady=(16, 12), padx=(0, 12))
 
     def save_and_close() -> None:
         try:
@@ -552,6 +662,8 @@ def open_edit_dialog(
                 name_var.get(),
                 start_var.get(),
                 end_var.get(),
+                tag_var.get(),
+                tag_color_var.get(),
                 note_text.get("1.0", "end-1c"),
             )
         except ValueError as error:
