@@ -1,4 +1,5 @@
 time_records.db
 *.db-journal
-time_recorder.log*
-__pycache__/
+
+
+time_recorder.log

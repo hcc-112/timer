@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Y2K Cyber-Glossy Style Guide</title>
+    <!-- Google Fonts for retro-futuristic style -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Background overlay systems -->
+    <div class="bg-grid"></div>
+    <div class="bg-glow bg-glow-pink"></div>
+    <div class="bg-glow bg-glow-cyan"></div>
+    <div class="bg-scanline"></div>
+
+    <!-- Navigation Header -->
+    <header class="navbar">
+        <div class="logo">
+            <span class="chrome-text">NEO_Y2K</span>
+        </div>
+        <nav class="nav-links">
+            <a href="#hero" class="active">SYSTEM_GUIDE</a>
+            <a href="#components">CORE_COMPONENTS</a>
+            <a href="#retro-window">CYBER_LEDGER</a>
+        </nav>
+        <button class="nav-btn glow-cyan">SYS_STATUS: ONLINE</button>
+    </header>
+
+    <main class="container">
+        <!-- Hero Section -->
+        <section id="hero" class="hero-section">
+            <div class="hero-content">
+                <div class="tech-tag">// INITIALIZING STYLE ENGINE v2.0</div>
+                <h1 class="chrome-header">CYBER GLOSSY Y2K SYSTEM</h1>
+                <p class="hero-subtitle">
+                    A premium retro-futuristic style system featuring metallic chrome gradients, glowing neon borders, glassmorphic cards, and interactive retro widgets.
+                </p>
+                <div class="hero-actions">
+                    <button class="btn-primary glow-pink">ENTER THE MATRIX</button>
+                    <button class="btn-secondary">INITIALIZE SYSTEM</button>
+                </div>
+            </div>
+            <div class="hero-visual">
+                <div class="orb-container">
+                    <img src="assets/y2k_chrome_orb.png" alt="Y2K Chrome Shape" class="chrome-orb">
+                    <div class="orb-halo"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Components Section -->
+        <section id="components" class="components-grid">
+            
+            <!-- Draggable Retro Cyber Window (contains the transaction table) -->
+            <div id="retro-window" class="window-container">
+                <div class="window-header" id="window-header">
+                    <div class="window-dots">
+                        <span class="dot-btn close-dot"></span>
+                        <span class="dot-btn min-dot"></span>
+                        <span class="dot-btn max-dot"></span>
+                    </div>
+                    <div class="window-title">TRANSACTION_LEDGER.EXE</div>
+                    <div class="window-status-indicator">SYSTEM: SECURE</div>
+                </div>
+                <div class="window-body">
+                    <div class="table-container">
+                        <div class="table-header-row">
+                            <span class="table-title">Recent Transactions</span>
+                            <span class="table-subtitle">Data stream active...</span>
+                        </div>
+                        <table class="transaction-table">
+                            <thead>
+                                <tr>
+                                    <th>USER</th>
+                                    <th>PROJECT</th>
+                                    <th>AMOUNT</th>
+                                    <th>STATUS</th>
+                                    <th>DATE</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>
+                                        <div class="user-cell">
+                                            <span class="avatar avatar-a">A</span>
+                                            <span class="user-name">Alice Chen</span>
+                                        </div>
+                                    </td>
+                                    <td>Mobile App</td>
+                                    <td class="amount-val">$2,400</td>
+                                    <td><span class="status-pill status-completed">Completed</span></td>
+                                    <td class="date-val">2024-01-15</td>
+                                </tr>
+                                <tr>
+                                    <td>
+                                        <div class="user-cell">
+                                            <span class="avatar avatar-b">B</span>
+                                            <span class="user-name">Bob Smith</span>
+                                        </div>
+                                    </td>
+                                    <td>Website</td>
+                                    <td class="amount-val">$3,200</td>
+                                    <td><span class="status-pill status-pending">Pending</span></td>
+                                    <td class="date-val">2024-01-14</td>
+                                </tr>
+                                <tr>
+                                    <td>
+                                        <div class="user-cell">
+                                            <span class="avatar avatar-c">C</span>
+                                            <span class="user-name">Carol Wang</span>
+                                        </div>
+                                    </td>
+                                    <td>API Integration</td>
+                                    <td class="amount-val">$1,800</td>
+                                    <td><span class="status-pill status-completed">Completed</span></td>
+                                    <td class="date-val">2024-01-13</td>
+                                </tr>
+                                <tr>
+                                    <td>
+                                        <div class="user-cell">
+                                            <span class="avatar avatar-d">D</span>
+                                            <span class="user-name">David Lee</span>
+                                        </div>
+                                    </td>
+                                    <td>Brand Design</td>
+                                    <td class="amount-val">$2,950</td>
+                                    <td><span class="status-pill status-cancelled">Cancelled</span></td>
+                                    <td class="date-val">2024-01-12</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Side Widgets: Retro Media Player & Color Palette -->
+            <div class="side-widgets">
+                <!-- Retro Winamp Media Player -->
+                <div class="player-container">
+                    <div class="player-header">
+                        <span class="player-title">Y2K_SONAR_PLAYER_v1.0</span>
+                        <span class="player-mini-close">X</span>
+                    </div>
+                    <div class="player-body">
+                        <div class="player-screen">
+                            <div class="track-scroller">
+                                <div class="track-text">NOW PLAYING: CYBER_DREAM_2099.MP3 [320KBPS] --- STEREOPHONIC AUDIO STREAM ACTIVE</div>
+                            </div>
+                            <div class="time-readout">01:42 / 04:30</div>
+                            <div class="visualizer">
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                                <div class="vis-bar"></div>
+                            </div>
+                        </div>
+                        <div class="player-sliders">
+                            <div class="slider-group">
+                                <span class="slider-label">VOL</span>
+                                <input type="range" class="player-slider volume-slider" min="0" max="100" value="80">
+                            </div>
+                            <div class="slider-group">
+                                <span class="slider-label">BAL</span>
+                                <input type="range" class="player-slider balance-slider" min="0" max="100" value="50">
+                            </div>
+                        </div>
+                        <div class="player-controls">
+                            <button class="player-btn prev-btn">◀◀</button>
+                            <button class="player-btn play-btn active" id="play-btn">▶</button>
+                            <button class="player-btn pause-btn" id="pause-btn">❚❚</button>
+                            <button class="player-btn stop-btn">■</button>
+                            <button class="player-btn next-btn">▶▶</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Palette Card -->
+                <div class="palette-card">
+                    <div class="palette-header">SYSTEM_PALETTE</div>
+                    <div class="palette-colors">
+                        <div class="color-block" style="--c: #FF007F">
+                            <span class="color-name">PINK</span>
+                            <span class="color-hex">#FF007F</span>
+                        </div>
+                        <div class="color-block" style="--c: #00F0FF">
+                            <span class="color-name">CYAN</span>
+                            <span class="color-hex">#00F0FF</span>
+                        </div>
+                        <div class="color-block" style="--c: #8B00FF">
+                            <span class="color-name">VIOLET</span>
+                            <span class="color-hex">#8B00FF</span>
+                        </div>
+                        <div class="color-block" style="--c: #FFFFFF">
+                            <span class="color-name">CHROME</span>
+                            <span class="color-hex">#SILVER</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- CSS Code Guide Section -->
+        <section class="code-guide-section">
+            <h2 class="section-title"><span class="chrome-text">GLASSMORPHIC COMPONENT SNIPPET</span></h2>
+            <div class="code-card">
+                <div class="code-header">
+                    <span class="code-tab">Y2K_GLASS_CARD.CSS</span>
+                </div>
+                <pre class="code-body"><code>.y2k-glass-card {
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 20px;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+  box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.1);
+  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+.y2k-glass-card:hover {
+  border-color: var(--neon-pink);
+  box-shadow: 0 0 20px rgba(255, 0, 127, 0.4),
+              inset 0 0 8px rgba(0, 240, 255, 0.2);
+}</code></pre>
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <p>NEO Y2K STYLING SYSTEM // DESIGNED & DEVELOPED FOR THE FUTURE RETRO</p>
+    </footer>
+
+    <script src="app.js"></script>
+</body>
+</html>
