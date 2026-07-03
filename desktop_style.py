@@ -12,8 +12,7 @@ from tkinter import messagebox, ttk
 from typing import Callable, Tuple
 
 
-WINDOW_SIZE = "780x148"
-WINDOW_MIN_SIZE = (780, 148)
+WINDOW_SIZE = "780x560"
 FONT_FAMILY = "Microsoft YaHei"
 
 # Soft utility palette colors
@@ -351,6 +350,7 @@ def build_desktop(
 
     # 3. Expanded History Panel (Table ledger and operations)
     history_panel = tk.Frame(outer, bg=BACKGROUND)
+    history_panel.pack(fill=tk.BOTH, expand=True, padx=12, pady=(4, 8))
 
     table_shadow = tk.Frame(history_panel, bg=BACKGROUND)
     table_shadow.pack(fill=tk.BOTH, expand=True)
@@ -428,54 +428,6 @@ def build_desktop(
         fg=ACCENT,
     )
     export_button.pack(side=tk.RIGHT)
-
-    # 4. Fold/Unfold Roller Bar at the bottom
-    toggle_bar = tk.Frame(outer, bg=BACKGROUND, height=24)
-    toggle_bar.pack(fill=tk.X, side=tk.BOTTOM)
-
-    is_expanded = False
-
-    def animate_resize(start_h: int, end_h: int, step: int = 24) -> None:
-        curr_h = start_h
-        def do_step() -> None:
-            nonlocal curr_h
-            if start_h < end_h:
-                curr_h = min(end_h, curr_h + step)
-            else:
-                curr_h = max(end_h, curr_h - step)
-            root.geometry(f"780x{curr_h}")
-            if curr_h != end_h:
-                root.after(8, do_step)
-        do_step()
-
-    def toggle_panel() -> None:
-        nonlocal is_expanded
-        if is_expanded:
-            history_panel.pack_forget()
-            animate_resize(530, 148, 24)
-            toggle_btn.config(text="展开历史记录 ▽")
-            is_expanded = False
-        else:
-            history_panel.pack(fill=tk.BOTH, expand=True, padx=12, pady=(4, 8))
-            animate_resize(148, 530, 24)
-            toggle_btn.config(text="收起历史记录 △")
-            is_expanded = True
-
-    toggle_btn = tk.Button(
-        toggle_bar,
-        text="展开历史记录 ▽",
-        font=(FONT_FAMILY, 9, "bold"),
-        bg="#FFFFFF",
-        fg=TEXT,
-        activebackground="#F3F4F6",
-        activeforeground=TEXT,
-        highlightbackground=BORDER,
-        highlightthickness=1,
-        bd=0,
-        relief="flat",
-        command=toggle_panel,
-    )
-    toggle_btn.pack(pady=(2, 4))
 
     name_entry.focus_set()
     return DesktopWidgets(
