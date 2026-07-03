@@ -1,6 +1,6 @@
 """Tkinter desktop presentation for the time recorder.
 
-This module owns window sizing, colors, fonts, widget layout and ttk styling.
+This module owns window sizing, colors, fonts, widget layout and styling.
 Application behavior and persistence stay in ``time_recorder.py``.
 """
 
@@ -12,18 +12,20 @@ from tkinter import messagebox, ttk
 from typing import Callable, Tuple
 
 
-WINDOW_SIZE = "1060x620"
-WINDOW_MIN_SIZE = (820, 500)
-FONT_FAMILY = "Microsoft YaHei UI"
+WINDOW_SIZE = "780x148"
+WINDOW_MIN_SIZE = (780, 148)
+FONT_FAMILY = "Microsoft YaHei"
 
-BACKGROUND = "#f3f0e9"
-PANEL = "#fffdf8"
-TEXT = "#27231f"
-MUTED_TEXT = "#655f58"
-ACCENT = "#386641"
-ACCENT_ACTIVE = "#2d5235"
-SELECTION = "#dce8d5"
-SEPARATOR = "#d8d1c6"
+# Soft utility palette colors
+BACKGROUND = "#FDFBF7"       # Warm off-white/cream background
+PANEL = "#FFFFFF"            # White for inputs and table cell backgrounds
+TEXT = "#000000"             # Black text
+MUTED_TEXT = "#4B5563"       # Dark grey for secondary text
+ACCENT = "#2563EB"           # Primary blue
+ACCENT_SOFT = "#DBEAFE"      # Secondary blue fill
+DANGER = "#DC2626"           # Delete action
+BORDER = "#BFDBFE"           # Button border
+SEPARATOR = "#D1D5DB"        # Neutral separators
 
 
 @dataclass(frozen=True)
@@ -42,8 +44,167 @@ class DesktopWidgets:
     """Interactive widgets needed by the application controller."""
 
     tree: ttk.Treeview
-    name_entry: ttk.Entry
-    action_buttons: Tuple[ttk.Button, ...]
+    name_entry: BrutalistEntry
+    action_buttons: Tuple[BrutalistButton, ...]
+
+
+class BrutalistButton(tk.Frame):
+    """A light button wrapper with consistent border and subtle press feedback."""
+    def __init__(
+        self,
+        parent,
+        text: str,
+        command: Callable[[], None],
+        bg: str,
+        fg: str = "#000000",
+        font: tuple = (FONT_FAMILY, 10, "bold"),
+        shadow_offset: int = 1,
+        **kwargs,
+    ) -> None:
+        parent_bg = parent.cget("bg") if hasattr(parent, "cget") else BACKGROUND
+        super().__init__(parent, bg=parent_bg, highlightbackground=BORDER, highlightthickness=1, bd=0, **kwargs)
+        self.bg = bg
+        self.fg = fg
+        self.shadow_offset = shadow_offset
+        
+        self.btn = tk.Button(
+            self,
+            text=text,
+            command=command,
+            bg=bg,
+            fg=fg,
+            activebackground=bg,
+            activeforeground=fg,
+            font=font,
+            bd=0,
+            highlightthickness=0,
+            relief="flat",
+            padx=12,
+            pady=5,
+        )
+        self.btn.pack(fill=tk.BOTH, expand=True, padx=(0, shadow_offset), pady=(0, shadow_offset))
+        
+        # Click physical animations
+        self.btn.bind("<ButtonPress-1>", self._on_press)
+        self.btn.bind("<ButtonRelease-1>", self._on_release)
+        self.btn.bind("<Enter>", self._on_enter)
+        self.btn.bind("<Leave>", self._on_leave)
+
+    def _on_enter(self, event) -> None:
+        if self.btn.cget("state") != "disabled":
+            self.btn.config(cursor="hand2", bg=self._hover_bg())
+
+    def _on_leave(self, event) -> None:
+        if self.btn.cget("state") != "disabled":
+            self.btn.config(bg=self.bg)
+
+    def _on_press(self, event) -> None:
+        if self.btn.cget("state") != "disabled":
+            self.btn.pack_configure(padx=(self.shadow_offset, 0), pady=(self.shadow_offset, 0))
+
+    def _on_release(self, event) -> None:
+        if self.btn.cget("state") != "disabled":
+            self.btn.pack_configure(padx=(0, self.shadow_offset), pady=(0, self.shadow_offset))
+
+    def state(self, state_list: list[str]) -> None:
+        """Controller compatibility method to set active/disabled state."""
+        if "disabled" in state_list:
+            self.btn.config(state="disabled", bg="#F3F4F6", fg="#9CA3AF")
+        elif "!disabled" in state_list:
+            self.btn.config(state="normal", bg=self.bg, fg=self.fg)
+
+    def _hover_bg(self) -> str:
+        if self.bg == ACCENT:
+            return "#1D4ED8"
+        if self.bg == DANGER:
+            return "#B91C1C"
+        if self.bg == PANEL:
+            return "#F8FAFC"
+        return "#BFDBFE"
+
+    def config(self, *args, **kwargs):
+        return self.btn.config(*args, **kwargs)
+
+    def configure(self, *args, **kwargs):
+        return self.btn.configure(*args, **kwargs)
+
+
+class BrutalistEntry(tk.Frame):
+    """An input field styled with a clean, light-gray border."""
+    def __init__(
+        self,
+        parent,
+        textvariable: tk.StringVar,
+        bg: str = "#FFFFFF",
+        fg: str = "#000000",
+        font: tuple = (FONT_FAMILY, 10),
+        shadow_offset: int = 0,
+        **kwargs,
+    ) -> None:
+        parent_bg = parent.cget("bg") if hasattr(parent, "cget") else "#FDFBF7"
+        super().__init__(parent, bg=parent_bg, **kwargs)
+        self.entry = tk.Entry(
+            self,
+            textvariable=textvariable,
+            bg=bg,
+            fg=fg,
+            insertbackground=fg,
+            font=font,
+            bd=0,
+            highlightbackground="#D1D5DB",
+            highlightcolor="#3B82F6",
+            highlightthickness=1,
+            relief="flat",
+        )
+        self.entry.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
+
+    def focus_set(self) -> None:
+        self.entry.focus_set()
+
+    def bind(self, sequence, func, add=None):
+        return self.entry.bind(sequence, func, add)
+
+    def selection_range(self, start, end) -> None:
+        self.entry.selection_range(start, end)
+
+
+class BrutalistText(tk.Frame):
+    """A multiline text area styled with a clean, light-gray border."""
+    def __init__(
+        self,
+        parent,
+        width: int = 42,
+        height: int = 6,
+        bg: str = "#FFFFFF",
+        fg: str = "#000000",
+        font: tuple = (FONT_FAMILY, 10),
+        shadow_offset: int = 0,
+        **kwargs,
+    ) -> None:
+        parent_bg = parent.cget("bg") if hasattr(parent, "cget") else "#FDFBF7"
+        super().__init__(parent, bg=parent_bg, **kwargs)
+        self.text = tk.Text(
+            self,
+            width=width,
+            height=height,
+            wrap=tk.WORD,
+            bg=bg,
+            fg=fg,
+            insertbackground=fg,
+            font=font,
+            bd=0,
+            highlightbackground="#D1D5DB",
+            highlightcolor="#3B82F6",
+            highlightthickness=1,
+            relief="flat",
+        )
+        self.text.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
+
+    def insert(self, index, chars, *args) -> None:
+        self.text.insert(index, chars, *args)
+
+    def get(self, index1, index2=None):
+        return self.text.get(index1, index2)
 
 
 def _configure_theme(root: tk.Tk) -> None:
@@ -51,88 +212,43 @@ def _configure_theme(root: tk.Tk) -> None:
     if "clam" in style.theme_names():
         style.theme_use("clam")
 
-    style.configure("App.TFrame", background=BACKGROUND)
-    style.configure(
-        "Panel.TFrame",
-        background=PANEL,
-        bordercolor=SEPARATOR,
-        relief="solid",
-        borderwidth=1,
-    )
-    style.configure(
-        "Title.TLabel",
-        background=BACKGROUND,
-        foreground=TEXT,
-        font=(FONT_FAMILY, 20, "bold"),
-    )
-    style.configure(
-        "Body.TLabel",
-        background=PANEL,
-        foreground=TEXT,
-        font=(FONT_FAMILY, 10),
-    )
-    style.configure(
-        "Status.TLabel",
-        background=BACKGROUND,
-        foreground=ACCENT,
-        font=(FONT_FAMILY, 10),
-    )
-    style.configure(
-        "App.TEntry",
-        fieldbackground="#ffffff",
-        foreground=TEXT,
-        padding=(9, 7),
-        font=(FONT_FAMILY, 11),
-    )
-    style.configure(
-        "Primary.TButton",
-        background=ACCENT,
-        foreground="#ffffff",
-        borderwidth=0,
-        padding=(14, 8),
-        font=(FONT_FAMILY, 10, "bold"),
-    )
-    style.map(
-        "Primary.TButton",
-        background=[("active", ACCENT_ACTIVE), ("disabled", "#9ea99f")],
-        foreground=[("disabled", "#e9ece9")],
-    )
-    style.configure(
-        "Secondary.TButton",
-        background="#e9e4db",
-        foreground=TEXT,
-        borderwidth=0,
-        padding=(11, 7),
-        font=(FONT_FAMILY, 9),
-    )
-    style.map(
-        "Secondary.TButton",
-        background=[("active", "#dcd5ca"), ("disabled", "#efede8")],
-        foreground=[("disabled", "#99948e")],
-    )
+    # Treeview styles using clean Neo-Brutalist choices
     style.configure(
         "Treeview",
         background=PANEL,
         fieldbackground=PANEL,
         foreground=TEXT,
-        rowheight=29,
+        rowheight=28,
         borderwidth=0,
-        font=(FONT_FAMILY, 9),
+        font=(FONT_FAMILY, 10),
     )
     style.map(
         "Treeview",
-        background=[("selected", SELECTION)],
-        foreground=[("selected", TEXT)],
+        background=[("selected", "#FEF08A")],  # Marker yellow selection highlight
+        foreground=[("selected", "#000000")],
     )
     style.configure(
         "Treeview.Heading",
-        background="#e8e1d6",
-        foreground=MUTED_TEXT,
+        background="#E5E7EB",
+        foreground=TEXT,
         relief="flat",
-        padding=(8, 7),
-        font=(FONT_FAMILY, 9, "bold"),
+        borderwidth=1,
+        padding=(8, 6),
+        font=(FONT_FAMILY, 10, "bold"),
     )
-    style.map("Treeview.Heading", background=[("active", "#ddd5c9")])
+    style.map("Treeview.Heading", background=[("active", "#D1D5DB")])
+
+    # Scrollbar customization to make it flat and black-bordered
+    style.configure(
+        "Vertical.TScrollbar",
+        gripcount=0,
+        background="#E5E7EB",
+        troughcolor=BACKGROUND,
+        bordercolor="#000000",
+        arrowcolor="#000000",
+        lightcolor="#E5E7EB",
+        darkcolor="#E5E7EB",
+    )
 
 
 def build_desktop(
@@ -146,55 +262,107 @@ def build_desktop(
     """Build the complete desktop view and return its interactive widgets."""
     root.title(title_text)
     root.geometry(WINDOW_SIZE)
-    root.minsize(*WINDOW_MIN_SIZE)
     root.configure(background=BACKGROUND)
+    
     _configure_theme(root)
 
-    outer = ttk.Frame(root, padding=18, style="App.TFrame")
+    # Outer layout container
+    outer = tk.Frame(root, bg=BACKGROUND)
     outer.pack(fill=tk.BOTH, expand=True)
-    outer.columnconfigure(0, weight=1)
-    outer.rowconfigure(3, weight=1)
 
-    title = ttk.Label(outer, text=title_text, style="Title.TLabel")
-    title.grid(row=0, column=0, sticky=tk.W, pady=(0, 14))
-
-    controls = ttk.Frame(outer, padding=12, style="Panel.TFrame")
-    controls.grid(row=1, column=0, sticky=tk.EW)
+    # 1. Main Controls Panel (Input settings)
+    controls_shadow = tk.Frame(outer, bg=BACKGROUND)
+    controls_shadow.pack(fill=tk.X, padx=12, pady=(12, 4))
+    
+    controls = tk.Frame(
+        controls_shadow,
+        bg=BACKGROUND,
+        highlightbackground="#D1D5DB",
+        highlightthickness=1,
+        bd=0,
+    )
+    controls.pack(fill=tk.X, padx=0, pady=0)
     controls.columnconfigure(1, weight=1)
 
-    label = ttk.Label(controls, text="时间段名称：", style="Body.TLabel")
-    label.grid(row=0, column=0, sticky=tk.W)
-    name_entry = ttk.Entry(
+    # Row 1: Time Interval Name
+    label = tk.Label(
+        controls,
+        text="时间段名称：",
+        bg=BACKGROUND,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10, "bold"),
+    )
+    label.grid(row=0, column=0, sticky=tk.W, pady=(8, 4), padx=(12, 0))
+    
+    name_entry = BrutalistEntry(
         controls,
         textvariable=name_var,
-        style="App.TEntry",
+        bg=PANEL,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10),
     )
-    name_entry.grid(row=0, column=1, sticky=tk.EW, padx=(8, 12))
+    name_entry.grid(row=0, column=1, sticky=tk.EW, padx=(8, 12), pady=(8, 4))
     name_entry.bind("<Return>", lambda _event: actions.record())
 
-    note_label = ttk.Label(controls, text="备注：", style="Body.TLabel")
-    note_label.grid(row=1, column=0, sticky=tk.W, pady=(8, 0))
-    note_entry = ttk.Entry(
+    # Row 2: Notes/Remarks
+    note_label = tk.Label(
+        controls,
+        text="备注：",
+        bg=BACKGROUND,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10, "bold"),
+    )
+    note_label.grid(row=1, column=0, sticky=tk.W, pady=(4, 8), padx=(12, 0))
+    
+    note_entry = BrutalistEntry(
         controls,
         textvariable=note_var,
-        style="App.TEntry",
+        bg=PANEL,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10),
     )
-    note_entry.grid(row=1, column=1, sticky=tk.EW, padx=(8, 12), pady=(8, 0))
+    note_entry.grid(row=1, column=1, sticky=tk.EW, padx=(8, 12), pady=(4, 8))
     note_entry.bind("<Return>", lambda _event: actions.record())
 
-    record_button = ttk.Button(
+    # Row 1-2 Span: Tall Vibrant Blue Record Button on the right
+    record_button = BrutalistButton(
         controls,
-        text="记录当前时间",
+        text="记\n录\n当\n前\n时\n间",
         command=actions.record,
-        style="Primary.TButton",
+        bg=ACCENT,
+        fg="#FFFFFF",
+        font=(FONT_FAMILY, 10, "bold"),
     )
-    record_button.grid(row=0, column=2, rowspan=2, sticky=tk.NS)
+    record_button.grid(row=0, column=2, rowspan=2, sticky=tk.NSEW, padx=(4, 12), pady=8)
 
-    status = ttk.Label(outer, textvariable=status_var, style="Status.TLabel")
-    status.grid(row=2, column=0, sticky=tk.W, pady=(12, 12))
+    # 2. Status Row (displays the last recorded time)
+    status_frame = tk.Frame(outer, bg=BACKGROUND)
+    status_frame.pack(fill=tk.X, padx=18, pady=(2, 2))
+    status = tk.Label(
+        status_frame,
+        textvariable=status_var,
+        bg=BACKGROUND,
+        fg=MUTED_TEXT,
+        font=(FONT_FAMILY, 9),
+        anchor=tk.W,
+        justify=tk.LEFT,
+    )
+    status.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-    table_frame = ttk.Frame(outer, style="Panel.TFrame")
-    table_frame.grid(row=3, column=0, sticky=tk.NSEW)
+    # 3. Expanded History Panel (Table ledger and operations)
+    history_panel = tk.Frame(outer, bg=BACKGROUND)
+
+    table_shadow = tk.Frame(history_panel, bg=BACKGROUND)
+    table_shadow.pack(fill=tk.BOTH, expand=True)
+
+    table_frame = tk.Frame(
+        table_shadow,
+        bg=PANEL,
+        highlightbackground="#D1D5DB",
+        highlightthickness=1,
+        bd=0,
+    )
+    table_frame.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
     table_frame.columnconfigure(0, weight=1)
     table_frame.rowconfigure(0, weight=1)
 
@@ -210,11 +378,11 @@ def build_desktop(
     tree.heading("end", text="结束时间")
     tree.heading("duration", text="时长")
     tree.heading("note", text="备注")
-    tree.column("name", width=170, minwidth=110)
-    tree.column("start", width=170, minwidth=150, anchor=tk.CENTER)
-    tree.column("end", width=170, minwidth=150, anchor=tk.CENTER)
-    tree.column("duration", width=100, minwidth=90, anchor=tk.CENTER)
-    tree.column("note", width=270, minwidth=120)
+    tree.column("name", width=140, minwidth=100)
+    tree.column("start", width=140, minwidth=120, anchor=tk.CENTER)
+    tree.column("end", width=140, minwidth=120, anchor=tk.CENTER)
+    tree.column("duration", width=90, minwidth=80, anchor=tk.CENTER)
+    tree.column("note", width=220, minwidth=100)
     tree.grid(row=0, column=0, sticky=tk.NSEW)
 
     def edit_double_clicked_row(event: tk.Event) -> str:
@@ -230,29 +398,84 @@ def build_desktop(
     scrollbar.grid(row=0, column=1, sticky=tk.NS)
     tree.configure(yscrollcommand=scrollbar.set)
 
-    actions_frame = ttk.Frame(outer, style="App.TFrame")
-    actions_frame.grid(row=4, column=0, sticky=tk.EW, pady=(12, 0))
-    delete_button = ttk.Button(
+    # Actions row inside history panel
+    actions_frame = tk.Frame(history_panel, bg=BACKGROUND)
+    actions_frame.pack(fill=tk.X, pady=(8, 0))
+    
+    delete_button = BrutalistButton(
         actions_frame,
         text="删除选中记录",
         command=actions.delete,
-        style="Secondary.TButton",
+        bg=DANGER,
+        fg="#FFFFFF",
     )
     delete_button.pack(side=tk.LEFT)
-    reset_button = ttk.Button(
+    
+    reset_button = BrutalistButton(
         actions_frame,
         text="重新设置起点",
         command=actions.reset,
-        style="Secondary.TButton",
+        bg=ACCENT_SOFT,
+        fg=ACCENT,
     )
     reset_button.pack(side=tk.LEFT, padx=8)
-    export_button = ttk.Button(
+    
+    export_button = BrutalistButton(
         actions_frame,
         text="导出 CSV",
         command=actions.export,
-        style="Secondary.TButton",
+        bg=PANEL,
+        fg=ACCENT,
     )
     export_button.pack(side=tk.RIGHT)
+
+    # 4. Fold/Unfold Roller Bar at the bottom
+    toggle_bar = tk.Frame(outer, bg=BACKGROUND, height=24)
+    toggle_bar.pack(fill=tk.X, side=tk.BOTTOM)
+
+    is_expanded = False
+
+    def animate_resize(start_h: int, end_h: int, step: int = 24) -> None:
+        curr_h = start_h
+        def do_step() -> None:
+            nonlocal curr_h
+            if start_h < end_h:
+                curr_h = min(end_h, curr_h + step)
+            else:
+                curr_h = max(end_h, curr_h - step)
+            root.geometry(f"780x{curr_h}")
+            if curr_h != end_h:
+                root.after(8, do_step)
+        do_step()
+
+    def toggle_panel() -> None:
+        nonlocal is_expanded
+        if is_expanded:
+            history_panel.pack_forget()
+            animate_resize(530, 148, 24)
+            toggle_btn.config(text="展开历史记录 ▽")
+            is_expanded = False
+        else:
+            history_panel.pack(fill=tk.BOTH, expand=True, padx=12, pady=(4, 8))
+            animate_resize(148, 530, 24)
+            toggle_btn.config(text="收起历史记录 △")
+            is_expanded = True
+
+    toggle_btn = tk.Button(
+        toggle_bar,
+        text="展开历史记录 ▽",
+        font=(FONT_FAMILY, 9, "bold"),
+        bg="#FFFFFF",
+        fg=TEXT,
+        activebackground="#F3F4F6",
+        activeforeground=TEXT,
+        highlightbackground=BORDER,
+        highlightthickness=1,
+        bd=0,
+        relief="flat",
+        command=toggle_panel,
+    )
+    toggle_btn.pack(pady=(2, 4))
 
     name_entry.focus_set()
     return DesktopWidgets(
@@ -271,7 +494,7 @@ def open_edit_dialog(
     note: str,
     save: Callable[[str, str, str, str], None],
 ) -> None:
-    """Open a modal editor for one time record."""
+    """Open a modal editor styled with Neo-Brutalist aesthetics."""
     dialog = tk.Toplevel(root)
     dialog.title("修改时间记录")
     dialog.resizable(False, False)
@@ -282,8 +505,18 @@ def open_edit_dialog(
     start_var = tk.StringVar(value=start_time)
     end_var = tk.StringVar(value=end_time)
 
-    panel = ttk.Frame(dialog, padding=18, style="Panel.TFrame")
-    panel.pack(fill=tk.BOTH, expand=True, padx=14, pady=14)
+    # Wrap container in a light shadow frame / normal border
+    panel_shadow = tk.Frame(dialog, bg=BACKGROUND)
+    panel_shadow.pack(fill=tk.BOTH, expand=True, padx=14, pady=14)
+
+    panel = tk.Frame(
+        panel_shadow,
+        bg=BACKGROUND,
+        highlightbackground="#D1D5DB",
+        highlightthickness=1,
+        bd=0,
+    )
+    panel.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
     panel.columnconfigure(1, weight=1)
 
     fields = (
@@ -293,50 +526,73 @@ def open_edit_dialog(
     )
     entries = []
     for row_index, (label_text, variable) in enumerate(fields):
-        ttk.Label(panel, text=label_text, style="Body.TLabel").grid(
+        tk.Label(
+            panel,
+            text=label_text,
+            bg=BACKGROUND,
+            fg=TEXT,
+            font=(FONT_FAMILY, 10, "bold"),
+        ).grid(
             row=row_index,
             column=0,
             sticky=tk.W,
-            pady=(0, 10),
+            pady=(10, 0),
+            padx=(12, 0),
         )
-        entry = ttk.Entry(panel, textvariable=variable, style="App.TEntry", width=42)
+        
+        # Brutalist entry
+        entry = BrutalistEntry(
+            panel,
+            textvariable=variable,
+            bg=PANEL,
+            fg=TEXT,
+            font=(FONT_FAMILY, 10),
+        )
         entry.grid(
             row=row_index,
             column=1,
             sticky=tk.EW,
-            pady=(0, 10),
+            pady=(10, 0),
+            padx=(8, 12),
         )
         entries.append(entry)
 
-    hint = ttk.Label(
+    hint = tk.Label(
         panel,
         text="时间格式：2026-06-24 09:30:00",
-        style="Body.TLabel",
+        bg=BACKGROUND,
+        fg=MUTED_TEXT,
+        font=(FONT_FAMILY, 9),
     )
-    hint.grid(row=3, column=1, sticky=tk.W, pady=(0, 10))
+    hint.grid(row=3, column=1, sticky=tk.W, pady=(4, 0), padx=(8, 0))
 
-    ttk.Label(panel, text="备注：", style="Body.TLabel").grid(
+    tk.Label(
+        panel,
+        text="备注：",
+        bg=BACKGROUND,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10, "bold"),
+    ).grid(
         row=4,
         column=0,
         sticky=tk.NW,
+        pady=(10, 0),
+        padx=(12, 0),
     )
-    note_text = tk.Text(
+    
+    # Brutalist text area for note
+    note_text = BrutalistText(
         panel,
         width=42,
         height=6,
-        wrap=tk.WORD,
-        background="#ffffff",
-        foreground=TEXT,
-        insertbackground=TEXT,
-        relief=tk.SOLID,
-        borderwidth=1,
+        bg=PANEL,
+        fg=TEXT,
         font=(FONT_FAMILY, 10),
     )
-    note_text.grid(row=4, column=1, sticky=tk.EW)
-    note_text.insert("1.0", note)
+    note_text.grid(row=4, column=1, sticky=tk.EW, pady=(10, 0), padx=(8, 12))
 
-    buttons = ttk.Frame(panel, style="Panel.TFrame")
-    buttons.grid(row=5, column=0, columnspan=2, sticky=tk.E, pady=(16, 0))
+    buttons = tk.Frame(panel, bg=BACKGROUND)
+    buttons.grid(row=5, column=0, columnspan=2, sticky=tk.E, pady=(16, 12), padx=(0, 12))
 
     def save_and_close() -> None:
         try:
@@ -351,18 +607,25 @@ def open_edit_dialog(
             return
         dialog.destroy()
 
-    ttk.Button(
+    cancel_btn = BrutalistButton(
         buttons,
-        text="取消",
+        text=" 取消 ",
         command=dialog.destroy,
-        style="Secondary.TButton",
-    ).pack(side=tk.LEFT, padx=(0, 8))
-    ttk.Button(
+        bg=PANEL,
+        fg=ACCENT,
+        font=(FONT_FAMILY, 9, "bold"),
+    )
+    cancel_btn.pack(side=tk.LEFT, padx=(0, 8))
+    
+    save_btn = BrutalistButton(
         buttons,
-        text="保存修改",
+        text=" 保存修改 ",
         command=save_and_close,
-        style="Primary.TButton",
-    ).pack(side=tk.LEFT)
+        bg=ACCENT,
+        fg="#FFFFFF",
+        font=(FONT_FAMILY, 9, "bold"),
+    )
+    save_btn.pack(side=tk.LEFT)
 
     dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
     dialog.bind("<Escape>", lambda _event: dialog.destroy())
