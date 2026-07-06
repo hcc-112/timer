@@ -12,11 +12,12 @@ from tkinter import messagebox, ttk
 from typing import Callable, Sequence, Tuple
 
 
-WINDOW_SIZE = "780x560"
+WINDOW_SIZE = "940x720"
+NARROW_CONTROLS_WIDTH = 760
 FONT_FAMILY = "Microsoft YaHei"
 
 # Soft utility palette colors
-BACKGROUND = "#FDFBF7"       # Warm off-white/cream background
+BACKGROUND = "#F7F8FA"       # Quiet app background
 PANEL = "#FFFFFF"            # White for inputs and table cell backgrounds
 TEXT = "#000000"             # Black text
 MUTED_TEXT = "#4B5563"       # Dark grey for secondary text
@@ -46,6 +47,9 @@ class DesktopActions:
     delete: Callable[[], None]
     reset: Callable[[], None]
     export: Callable[[], None]
+    previous_day: Callable[[], None]
+    next_day: Callable[[], None]
+    today: Callable[[], None]
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,9 @@ class DesktopWidgets:
     name_entry: BrutalistEntry
     tag_entry: BrutalistEntry
     tag_list_frame: tk.Frame
+    date_label: tk.Label
+    stats_canvas: tk.Canvas
+    stats_list_frame: tk.Frame
     action_buttons: Tuple[BrutalistButton, ...]
 
 
@@ -275,7 +282,7 @@ def _configure_theme(root: tk.Tk) -> None:
         background=PANEL,
         fieldbackground=PANEL,
         foreground=TEXT,
-        rowheight=28,
+        rowheight=30,
         borderwidth=0,
         font=(FONT_FAMILY, 10),
     )
@@ -347,7 +354,7 @@ def build_desktop(
     # Row 1: Time Interval Name
     label = tk.Label(
         controls,
-        text="时间段名称：",
+        text="事项：",
         bg=BACKGROUND,
         fg=TEXT,
         font=(FONT_FAMILY, 10, "bold"),
@@ -427,16 +434,80 @@ def build_desktop(
     tag_list_frame = tk.Frame(controls, bg=BACKGROUND)
     tag_list_frame.grid(row=2, column=3, sticky=tk.EW, padx=(8, 12), pady=(0, 8))
 
-    # Row 1-2 Span: Tall Vibrant Blue Record Button on the right
+    # Primary record action
     record_button = BrutalistButton(
         controls,
-        text="记\n录\n当\n前\n时\n间",
+        text="记录当前时间",
         command=actions.record,
         bg=ACCENT,
         fg="#FFFFFF",
         font=(FONT_FAMILY, 10, "bold"),
     )
-    record_button.grid(row=0, column=4, rowspan=3, sticky=tk.NSEW, padx=(4, 12), pady=8)
+    controls_layout = {"narrow": None}
+
+    def apply_controls_layout(is_narrow: bool) -> None:
+        if controls_layout["narrow"] == is_narrow:
+            return
+        controls_layout["narrow"] = is_narrow
+
+        for column in range(5):
+            controls.columnconfigure(column, weight=0, minsize=0)
+
+        if is_narrow:
+            controls.columnconfigure(1, weight=1)
+            label.grid_configure(row=0, column=0, pady=(8, 4), padx=(12, 0))
+            name_entry.grid_configure(row=0, column=1, padx=(8, 12), pady=(8, 4))
+            note_label.grid_configure(row=1, column=0, pady=(4, 4), padx=(12, 0))
+            note_entry.grid_configure(row=1, column=1, padx=(8, 12), pady=(4, 4))
+            tag_label.grid_configure(row=2, column=0, pady=(4, 4), padx=(12, 0))
+            tag_entry.grid_configure(row=2, column=1, padx=(8, 12), pady=(4, 4))
+            color_label.grid_configure(row=3, column=0, pady=(4, 4), padx=(12, 0))
+            color_picker.grid_configure(row=3, column=1, sticky=tk.W, padx=(8, 12), pady=(4, 4))
+            saved_tag_label.grid_configure(row=4, column=0, sticky=tk.NW, pady=(4, 8), padx=(12, 0))
+            tag_list_frame.grid_configure(row=4, column=1, sticky=tk.EW, padx=(8, 12), pady=(4, 8))
+            record_button.grid_configure(
+                row=5,
+                column=0,
+                columnspan=2,
+                rowspan=1,
+                sticky=tk.EW,
+                padx=12,
+                pady=(0, 12),
+            )
+            return
+
+        controls.columnconfigure(1, weight=1)
+        controls.columnconfigure(3, weight=1)
+        controls.columnconfigure(4, minsize=132)
+        label.grid_configure(row=0, column=0, pady=(8, 4), padx=(12, 0))
+        name_entry.grid_configure(row=0, column=1, padx=(8, 10), pady=(8, 4))
+        tag_label.grid_configure(row=0, column=2, pady=(8, 4), padx=(0, 0))
+        tag_entry.grid_configure(row=0, column=3, padx=(8, 12), pady=(8, 4))
+        note_label.grid_configure(row=1, column=0, pady=(4, 8), padx=(12, 0))
+        note_entry.grid_configure(row=1, column=1, padx=(8, 10), pady=(4, 8))
+        color_label.grid_configure(row=1, column=2, pady=(4, 8), padx=(0, 0))
+        color_picker.grid_configure(row=1, column=3, sticky=tk.W, padx=(8, 12), pady=(4, 8))
+        saved_tag_label.grid_configure(row=2, column=2, sticky=tk.NW, pady=(0, 8), padx=(0, 0))
+        tag_list_frame.grid_configure(row=2, column=3, sticky=tk.EW, padx=(8, 12), pady=(0, 8))
+        record_button.grid_configure(
+            row=0,
+            column=4,
+            columnspan=1,
+            rowspan=3,
+            sticky=tk.NSEW,
+            padx=(0, 12),
+            pady=8,
+        )
+
+    def update_controls_layout(event=None) -> None:
+        width = event.width if event is not None else controls.winfo_width()
+        if width <= 1:
+            root.after(50, update_controls_layout)
+            return
+        apply_controls_layout(width < NARROW_CONTROLS_WIDTH)
+
+    controls.bind("<Configure>", update_controls_layout)
+    root.after_idle(update_controls_layout)
 
     # 2. Status Row (displays the last recorded time)
     status_frame = tk.Frame(outer, bg=BACKGROUND)
@@ -452,9 +523,57 @@ def build_desktop(
     )
     status.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
+    def update_status_wrap(event: tk.Event) -> None:
+        status.configure(wraplength=max(240, event.width - 4))
+
+    status_frame.bind("<Configure>", update_status_wrap)
+
     # 3. Expanded History Panel (Table ledger and operations)
     history_panel = tk.Frame(outer, bg=BACKGROUND)
     history_panel.pack(fill=tk.BOTH, expand=True, padx=12, pady=(4, 8))
+
+    date_nav = tk.Frame(history_panel, bg=BACKGROUND)
+    date_nav.pack(fill=tk.X, pady=(0, 6))
+
+    prev_day_button = BrutalistButton(
+        date_nav,
+        text="前一天",
+        command=actions.previous_day,
+        bg=PANEL,
+        fg=ACCENT,
+        font=(FONT_FAMILY, 9, "bold"),
+    )
+    prev_day_button.pack(side=tk.LEFT)
+
+    today_button = BrutalistButton(
+        date_nav,
+        text="今天",
+        command=actions.today,
+        bg=ACCENT_SOFT,
+        fg=ACCENT,
+        font=(FONT_FAMILY, 9, "bold"),
+    )
+    today_button.pack(side=tk.LEFT, padx=6)
+
+    next_day_button = BrutalistButton(
+        date_nav,
+        text="后一天",
+        command=actions.next_day,
+        bg=PANEL,
+        fg=ACCENT,
+        font=(FONT_FAMILY, 9, "bold"),
+    )
+    next_day_button.pack(side=tk.LEFT)
+
+    date_label = tk.Label(
+        date_nav,
+        text="",
+        bg=BACKGROUND,
+        fg=TEXT,
+        font=(FONT_FAMILY, 12, "bold"),
+        anchor=tk.CENTER,
+    )
+    date_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
     table_shadow = tk.Frame(history_panel, bg=BACKGROUND)
     table_shadow.pack(fill=tk.BOTH, expand=True)
@@ -483,12 +602,12 @@ def build_desktop(
     tree.heading("end", text="结束时间")
     tree.heading("duration", text="时长")
     tree.heading("note", text="备注")
-    tree.column("name", width=120, minwidth=90)
-    tree.column("tag", width=90, minwidth=70, anchor=tk.CENTER)
+    tree.column("name", width=150, minwidth=110)
+    tree.column("tag", width=110, minwidth=80, anchor=tk.CENTER)
     tree.column("start", width=140, minwidth=120, anchor=tk.CENTER)
     tree.column("end", width=140, minwidth=120, anchor=tk.CENTER)
-    tree.column("duration", width=90, minwidth=80, anchor=tk.CENTER)
-    tree.column("note", width=180, minwidth=100)
+    tree.column("duration", width=96, minwidth=84, anchor=tk.CENTER)
+    tree.column("note", width=230, minwidth=120)
     tree.grid(row=0, column=0, sticky=tk.NSEW)
 
     def edit_double_clicked_row(event: tk.Event) -> str:
@@ -503,6 +622,29 @@ def build_desktop(
     scrollbar = ttk.Scrollbar(table_frame, orient=tk.VERTICAL, command=tree.yview)
     scrollbar.grid(row=0, column=1, sticky=tk.NS)
     tree.configure(yscrollcommand=scrollbar.set)
+
+    stats_frame = tk.Frame(
+        history_panel,
+        bg=PANEL,
+        highlightbackground="#D1D5DB",
+        highlightthickness=1,
+        bd=0,
+    )
+    stats_frame.pack(fill=tk.X, pady=(8, 0))
+    stats_frame.columnconfigure(1, weight=1)
+
+    stats_canvas = tk.Canvas(
+        stats_frame,
+        width=150,
+        height=112,
+        bg=PANEL,
+        highlightthickness=0,
+        bd=0,
+    )
+    stats_canvas.grid(row=0, column=0, sticky=tk.W, padx=(12, 8), pady=8)
+
+    stats_list_frame = tk.Frame(stats_frame, bg=PANEL)
+    stats_list_frame.grid(row=0, column=1, sticky=tk.NSEW, padx=(0, 12), pady=8)
 
     # Actions row inside history panel
     actions_frame = tk.Frame(history_panel, bg=BACKGROUND)
@@ -541,6 +683,9 @@ def build_desktop(
         name_entry=name_entry,
         tag_entry=tag_entry,
         tag_list_frame=tag_list_frame,
+        date_label=date_label,
+        stats_canvas=stats_canvas,
+        stats_list_frame=stats_list_frame,
         action_buttons=(record_button, delete_button, reset_button, export_button),
     )
 

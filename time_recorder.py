@@ -8,7 +8,7 @@ import logging
 import sqlite3
 import tkinter as tk
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -31,6 +31,14 @@ TAG_MARKERS = {
     "#FFEDD5": "橙",
     "#E5E7EB": "灰",
 }
+UNTAGGED_LABEL = "未标记"
+UNTAGGED_COLOR = "#E5E7EB"
+SEPARATOR_PREFIX = "separator:"
+TIME_BUCKETS = (
+    ("morning", "上午 00:00-12:00", 0, 12),
+    ("afternoon", "下午 12:00-18:00", 12, 18),
+    ("evening", "晚上 18:00-24:00", 18, 24),
+)
 
 
 def configure_logging(log_path: Path = DEFAULT_LOG_PATH) -> None:
@@ -69,6 +77,13 @@ class TimeRecord:
     tag_name: str = ""
     tag_color: str = "#DBEAFE"
     note: str = ""
+
+
+@dataclass(frozen=True)
+class TagSummary:
+    label: str
+    color: str
+    duration_seconds: float
 
 
 class TimeRecordStore:
@@ -383,6 +398,45 @@ def parse_edited_datetime(value: str, original: datetime) -> datetime:
     return parsed
 
 
+def record_display_date(record: TimeRecord) -> date:
+    return record.end_time.date()
+
+
+def records_for_date(records: Sequence[TimeRecord], target_date: date) -> List[TimeRecord]:
+    return [record for record in records if record_display_date(record) == target_date]
+
+
+def record_time_bucket(record: TimeRecord) -> str:
+    hour = record.end_time.hour
+    for bucket_id, _label, start_hour, end_hour in TIME_BUCKETS:
+        if start_hour <= hour < end_hour:
+            return bucket_id
+    return TIME_BUCKETS[-1][0]
+
+
+def summarize_records_by_tag(records: Sequence[TimeRecord]) -> List[TagSummary]:
+    totals: dict[str, float] = {}
+    colors: dict[str, str] = {}
+    for record in records:
+        label = record.tag_name.strip() or UNTAGGED_LABEL
+        color = record.tag_color.strip() or UNTAGGED_COLOR
+        if label == UNTAGGED_LABEL:
+            color = UNTAGGED_COLOR
+        totals[label] = totals.get(label, 0.0) + record.duration_seconds
+        colors.setdefault(label, color)
+    return [
+        TagSummary(label, colors[label], duration)
+        for label, duration in sorted(
+            totals.items(),
+            key=lambda item: (-item[1], item[0]),
+        )
+    ]
+
+
+def is_record_item_id(item_id: str) -> bool:
+    return item_id and not item_id.startswith(SEPARATOR_PREFIX)
+
+
 class TimeRecorderApp:
     def __init__(self, root: tk.Tk, store: TimeRecordStore) -> None:
         self.root = root
@@ -394,6 +448,7 @@ class TimeRecorderApp:
         self.status_var = tk.StringVar()
         self.tag_colors: dict[str, str] = {}
         self.hidden_tags = self.store.get_hidden_tags()
+        self.current_date = datetime.now().astimezone().date()
         self._busy = False
         self._closing = False
 
@@ -411,12 +466,18 @@ class TimeRecorderApp:
                 delete=self.delete_selected,
                 reset=self.reset_start,
                 export=self.export_csv,
+                previous_day=self.show_previous_day,
+                next_day=self.show_next_day,
+                today=self.show_today,
             ),
         )
         self.tree = widgets.tree
         self.name_entry = widgets.name_entry
         self.tag_entry = widgets.tag_entry
         self.tag_list_frame = widgets.tag_list_frame
+        self.date_label = widgets.date_label
+        self.stats_canvas = widgets.stats_canvas
+        self.stats_list_frame = widgets.stats_list_frame
         self.action_buttons = widgets.action_buttons
         self.tag_var.trace_add("write", self._apply_known_tag_color)
 
@@ -517,6 +578,19 @@ class TimeRecorderApp:
         if not busy and not self._closing:
             self.name_entry.focus_set()
 
+    def show_previous_day(self) -> None:
+        self._set_current_date(self.current_date - timedelta(days=1))
+
+    def show_next_day(self) -> None:
+        self._set_current_date(self.current_date + timedelta(days=1))
+
+    def show_today(self) -> None:
+        self._set_current_date(datetime.now().astimezone().date())
+
+    def _set_current_date(self, target_date: date) -> None:
+        self.current_date = target_date
+        self._refresh_records()
+
     def _run_action(self, action_name: str, action: Callable[[], None]) -> None:
         """Run one button action with feedback and uniform error handling."""
         if self._busy or self._closing:
@@ -569,6 +643,113 @@ class TimeRecorderApp:
         except tk.TclError:
             LOGGER.exception("显示错误提示框时失败")
 
+    def _refresh_date_label(self) -> None:
+        self.date_label.config(text=self.current_date.strftime("%Y-%m-%d"))
+
+    def _insert_separator_row(self, bucket_id: str, label: str) -> None:
+        separator_tag = "time_separator"
+        self.tree.tag_configure(
+            separator_tag,
+            background="#F3F4F6",
+            foreground="#4B5563",
+        )
+        self.tree.insert(
+            "",
+            tk.END,
+            iid="{}{}".format(SEPARATOR_PREFIX, bucket_id),
+            values=(label, "", "", "", "", ""),
+            tags=(separator_tag,),
+        )
+
+    def _insert_record_row(self, record: TimeRecord) -> None:
+        # Treeview cannot color only the tag cell. Use the tag's light
+        # background color on the row so the table visibly carries it.
+        row_tags = ()
+        if record.tag_name:
+            row_tag = "tag_color_{}".format(record.tag_color.lstrip("#"))
+            self.tree.tag_configure(row_tag, background=record.tag_color)
+            row_tags = (row_tag,)
+        self.tree.insert(
+            "",
+            tk.END,
+            iid=str(record.record_id),
+            values=(
+                record.name,
+                self._format_record_tag(record),
+                format_display_datetime(record.start_time),
+                format_display_datetime(record.end_time),
+                format_duration(record.duration_seconds),
+                record.note,
+            ),
+            tags=row_tags,
+        )
+
+    def _render_tag_summary(self, summaries: Sequence[TagSummary]) -> None:
+        self.stats_canvas.delete("all")
+        for child in self.stats_list_frame.winfo_children():
+            child.destroy()
+
+        total_seconds = sum(summary.duration_seconds for summary in summaries)
+        if total_seconds <= 0:
+            self.stats_canvas.create_oval(34, 14, 116, 96, outline="#D1D5DB", width=2)
+            self.stats_canvas.create_text(
+                75,
+                55,
+                text="暂无",
+                fill="#6B7280",
+                font=("Microsoft YaHei", 10),
+            )
+            tk.Label(
+                self.stats_list_frame,
+                text="当日暂无记录",
+                bg=self.stats_list_frame.cget("bg"),
+                fg="#6B7280",
+                font=("Microsoft YaHei", 10),
+            ).pack(anchor=tk.W)
+            return
+
+        start_angle = 90.0
+        for summary in summaries:
+            extent = 360.0 * summary.duration_seconds / total_seconds
+            self.stats_canvas.create_arc(
+                24,
+                6,
+                126,
+                108,
+                start=start_angle,
+                extent=extent,
+                fill=summary.color,
+                outline="#FFFFFF",
+                width=1,
+            )
+            start_angle += extent
+
+        for row_index, summary in enumerate(summaries):
+            row = tk.Frame(self.stats_list_frame, bg=self.stats_list_frame.cget("bg"))
+            row.grid(row=row_index, column=0, sticky=tk.EW, pady=(0, 3))
+            swatch = tk.Frame(
+                row,
+                bg=summary.color,
+                width=14,
+                height=14,
+                highlightthickness=1,
+                highlightbackground="#D1D5DB",
+            )
+            swatch.pack(side=tk.LEFT, padx=(0, 6))
+            swatch.pack_propagate(False)
+            percent = summary.duration_seconds / total_seconds * 100.0
+            tk.Label(
+                row,
+                text="{}  {}  {:.1f}%".format(
+                    summary.label,
+                    format_duration(summary.duration_seconds),
+                    percent,
+                ),
+                bg=row.cget("bg"),
+                fg="#111827",
+                font=("Microsoft YaHei", 10),
+            ).pack(side=tk.LEFT)
+
     def record_current_time(self) -> None:
         self._run_action("记录当前时间", self._record_current_time)
 
@@ -594,6 +775,7 @@ class TimeRecorderApp:
                 self.store.set_hidden_tags(self.hidden_tags)
             self.name_var.set("")
             self.note_var.set("")
+            self.current_date = record_display_date(record)
             self._refresh_records()
             self.status_var.set(
                 "已保存“{}”（{}），本次点击已成为下一个时间段的起点。".format(
@@ -605,30 +787,21 @@ class TimeRecorderApp:
         self.tree.delete(*self.tree.get_children())
         records = self.store.list_records()
         self._refresh_tags(records)
-        for record in records:
-            # Treeview cannot color only the tag cell. Use the tag's light
-            # background color on the row so the table visibly carries it.
-            row_tags = ()
-            if record.tag_name:
-                row_tag = "tag_color_{}".format(record.tag_color.lstrip("#"))
-                self.tree.tag_configure(row_tag, background=record.tag_color)
-                row_tags = (row_tag,)
-            self.tree.insert(
-                "",
-                tk.END,
-                iid=str(record.record_id),
-                values=(
-                    record.name,
-                    self._format_record_tag(record),
-                    format_display_datetime(record.start_time),
-                    format_display_datetime(record.end_time),
-                    format_duration(record.duration_seconds),
-                    record.note,
-                ),
-                tags=row_tags,
-            )
+        self._refresh_date_label()
+        day_records = records_for_date(records, self.current_date)
+        records_by_bucket = {bucket_id: [] for bucket_id, _label, _start, _end in TIME_BUCKETS}
+        for record in sorted(day_records, key=lambda item: item.end_time):
+            records_by_bucket[record_time_bucket(record)].append(record)
+        if day_records:
+            for bucket_id, label, _start, _end in TIME_BUCKETS:
+                self._insert_separator_row(bucket_id, label)
+                for record in records_by_bucket[bucket_id]:
+                    self._insert_record_row(record)
+        self._render_tag_summary(summarize_records_by_tag(day_records))
 
     def edit_record(self, record_id: str) -> None:
+        if not is_record_item_id(record_id):
+            return
         self._run_action(
             "修改记录",
             lambda: self._edit_record(int(record_id)),
@@ -698,16 +871,17 @@ class TimeRecorderApp:
 
     def _delete_selected(self) -> None:
         selected = self.tree.selection()
-        if not selected:
+        record_ids = [int(record_id) for record_id in selected if is_record_item_id(record_id)]
+        if not record_ids:
             messagebox.showinfo(APP_TITLE, "请先选择要删除的记录。", parent=self.root)
             return
         if not messagebox.askyesno(
             APP_TITLE,
-            "确定删除选中的 {} 条记录吗？".format(len(selected)),
+            "确定删除选中的 {} 条记录吗？".format(len(record_ids)),
             parent=self.root,
         ):
             return
-        self.store.delete_records([int(record_id) for record_id in selected])
+        self.store.delete_records(record_ids)
         self._refresh_records()
 
     def reset_start(self) -> None:
