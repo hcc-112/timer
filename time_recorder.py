@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import logging
 import sqlite3
 import tkinter as tk
@@ -21,6 +22,15 @@ APP_TITLE = "时间记录器"
 DEFAULT_DB_PATH = Path(__file__).resolve().with_name("time_records.db")
 DEFAULT_LOG_PATH = Path(__file__).resolve().with_name("time_recorder.log")
 LOGGER = logging.getLogger("time_recorder")
+HIDDEN_TAGS_KEY = "hidden_tags"
+TAG_MARKERS = {
+    "#DBEAFE": "蓝",
+    "#DCFCE7": "绿",
+    "#FEF9C3": "黄",
+    "#FCE7F3": "粉",
+    "#FFEDD5": "橙",
+    "#E5E7EB": "灰",
+}
 
 
 def configure_logging(log_path: Path = DEFAULT_LOG_PATH) -> None:
@@ -146,6 +156,32 @@ class TimeRecordStore:
         with self.connection:
             self.connection.execute(
                 "DELETE FROM app_state WHERE key = 'previous_click'"
+            )
+
+    def get_hidden_tags(self) -> set[str]:
+        row = self.connection.execute(
+            "SELECT value FROM app_state WHERE key = ?",
+            (HIDDEN_TAGS_KEY,),
+        ).fetchone()
+        if not row:
+            return set()
+        try:
+            values = json.loads(str(row[0]))
+        except json.JSONDecodeError:
+            return set()
+        return {str(value) for value in values if str(value).strip()}
+
+    def set_hidden_tags(self, tag_names: set[str]) -> None:
+        with self.connection:
+            self.connection.execute(
+                """
+                INSERT INTO app_state(key, value) VALUES(?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (
+                    HIDDEN_TAGS_KEY,
+                    json.dumps(sorted(tag_names), ensure_ascii=False),
+                ),
             )
 
     def record_click(
@@ -318,6 +354,10 @@ def format_datetime(value: datetime) -> str:
     return value.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def format_display_datetime(value: datetime) -> str:
+    return value.strftime("%m-%d %H:%M:%S")
+
+
 def format_duration(total_seconds: float) -> str:
     seconds = max(0, int(round(total_seconds)))
     hours, remainder = divmod(seconds, 3600)
@@ -328,12 +368,16 @@ def format_duration(total_seconds: float) -> str:
 def parse_edited_datetime(value: str, original: datetime) -> datetime:
     """Parse a displayed local time while preserving its original timezone."""
     clean_value = value.strip()
-    if clean_value == format_datetime(original):
+    if clean_value in (format_datetime(original), format_display_datetime(original)):
         return original
     try:
-        parsed = datetime.strptime(clean_value, "%Y-%m-%d %H:%M:%S")
+        if len(clean_value) == len("07-06 09:30:00"):
+            parsed = datetime.strptime(clean_value, "%m-%d %H:%M:%S")
+            parsed = parsed.replace(year=original.year)
+        else:
+            parsed = datetime.strptime(clean_value, "%Y-%m-%d %H:%M:%S")
     except ValueError as error:
-        raise ValueError("时间格式应为：年-月-日 时:分:秒。") from error
+        raise ValueError("时间格式应为：月-日 时:分:秒。") from error
     if original.tzinfo is not None:
         parsed = parsed.replace(tzinfo=original.tzinfo, fold=original.fold)
     return parsed
@@ -348,6 +392,8 @@ class TimeRecorderApp:
         self.tag_color_var = tk.StringVar(value="#DBEAFE")
         self.note_var = tk.StringVar()
         self.status_var = tk.StringVar()
+        self.tag_colors: dict[str, str] = {}
+        self.hidden_tags = self.store.get_hidden_tags()
         self._busy = False
         self._closing = False
 
@@ -369,12 +415,100 @@ class TimeRecorderApp:
         )
         self.tree = widgets.tree
         self.name_entry = widgets.name_entry
+        self.tag_entry = widgets.tag_entry
+        self.tag_list_frame = widgets.tag_list_frame
         self.action_buttons = widgets.action_buttons
+        self.tag_var.trace_add("write", self._apply_known_tag_color)
 
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.report_callback_exception = self.report_callback_exception
         self._refresh_records()
         self._refresh_status()
+
+    def _format_record_tag(self, record: TimeRecord) -> str:
+        if not record.tag_name:
+            return ""
+        marker = TAG_MARKERS.get(record.tag_color, "色")
+        return "{} | {}".format(marker, record.tag_name)
+
+    def _apply_known_tag_color(self, *_args: object) -> None:
+        tag_name = self.tag_var.get().strip()
+        known_color = self.tag_colors.get(tag_name)
+        if known_color:
+            self.tag_color_var.set(known_color)
+
+    def _refresh_tags(self, records: Sequence[TimeRecord]) -> None:
+        # Keep the color paired with each reused tag so choosing "工作" again
+        # restores the last color the user picked for that label.
+        tag_names = []
+        tag_colors: dict[str, str] = {}
+        for record in records:
+            tag_name = record.tag_name.strip()
+            if not tag_name or tag_name in tag_colors:
+                continue
+            tag_colors[tag_name] = record.tag_color
+            if tag_name not in self.hidden_tags:
+                tag_names.append(tag_name)
+        self.tag_colors = tag_colors
+        self._render_tag_buttons(tag_names)
+
+    def _choose_tag(self, tag_name: str) -> None:
+        self.tag_var.set(tag_name)
+        known_color = self.tag_colors.get(tag_name)
+        if known_color:
+            self.tag_color_var.set(known_color)
+
+    def _delete_tag(self, tag_name: str) -> None:
+        self.hidden_tags.add(tag_name)
+        self.store.set_hidden_tags(self.hidden_tags)
+        if self.tag_var.get().strip() == tag_name:
+            self.tag_var.set("")
+            self.tag_color_var.set("#DBEAFE")
+        self._refresh_records()
+        self.status_var.set("已从面板隐藏标签“{}”；已有记录未修改。".format(tag_name))
+
+    def _render_tag_buttons(self, tag_names: Sequence[str]) -> None:
+        for child in self.tag_list_frame.winfo_children():
+            child.destroy()
+        if not tag_names:
+            tk.Label(
+                self.tag_list_frame,
+                text="暂无",
+                bg=self.tag_list_frame.cget("bg"),
+                fg="#6B7280",
+                font=("Microsoft YaHei", 9),
+            ).pack(side=tk.LEFT)
+            return
+        for index, tag_name in enumerate(tag_names):
+            color = self.tag_colors.get(tag_name, "#DBEAFE")
+            item = tk.Frame(self.tag_list_frame, bg=color, bd=0, highlightthickness=1)
+            item.grid(row=index // 4, column=index % 4, sticky=tk.W, padx=(0, 6), pady=(0, 4))
+            tk.Button(
+                item,
+                text=tag_name,
+                command=lambda value=tag_name: self._choose_tag(value),
+                bg=color,
+                activebackground=color,
+                fg="#111827",
+                bd=0,
+                padx=8,
+                pady=2,
+                cursor="hand2",
+                font=("Microsoft YaHei", 9),
+            ).pack(side=tk.LEFT)
+            tk.Button(
+                item,
+                text="×",
+                command=lambda value=tag_name: self._delete_tag(value),
+                bg=color,
+                activebackground=color,
+                fg="#991B1B",
+                bd=0,
+                padx=5,
+                pady=2,
+                cursor="hand2",
+                font=("Microsoft YaHei", 9, "bold"),
+            ).pack(side=tk.LEFT)
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -451,12 +585,14 @@ class TimeRecorderApp:
         if record is None:
             self.status_var.set(
                 "起点已设置为 {}，输入名称后再次点击即可保存时间段。".format(
-                    format_datetime(clicked_at)
+                    format_display_datetime(clicked_at)
                 )
             )
         else:
+            if record.tag_name in self.hidden_tags:
+                self.hidden_tags.remove(record.tag_name)
+                self.store.set_hidden_tags(self.hidden_tags)
             self.name_var.set("")
-            self.tag_var.set("")
             self.note_var.set("")
             self._refresh_records()
             self.status_var.set(
@@ -467,24 +603,29 @@ class TimeRecorderApp:
 
     def _refresh_records(self) -> None:
         self.tree.delete(*self.tree.get_children())
-        for record in self.store.list_records():
-            # ttk.Treeview supports row tags, not per-cell backgrounds, so the
-            # tag color is applied to the whole row as the clearest visual cue.
-            tag_id = "tag_color_{}".format(record.tag_color.lstrip("#"))
-            self.tree.tag_configure(tag_id, background=record.tag_color)
+        records = self.store.list_records()
+        self._refresh_tags(records)
+        for record in records:
+            # Treeview cannot color only the tag cell. Use the tag's light
+            # background color on the row so the table visibly carries it.
+            row_tags = ()
+            if record.tag_name:
+                row_tag = "tag_color_{}".format(record.tag_color.lstrip("#"))
+                self.tree.tag_configure(row_tag, background=record.tag_color)
+                row_tags = (row_tag,)
             self.tree.insert(
                 "",
                 tk.END,
                 iid=str(record.record_id),
                 values=(
                     record.name,
-                    record.tag_name,
-                    format_datetime(record.start_time),
-                    format_datetime(record.end_time),
+                    self._format_record_tag(record),
+                    format_display_datetime(record.start_time),
+                    format_display_datetime(record.end_time),
                     format_duration(record.duration_seconds),
                     record.note,
                 ),
-                tags=(tag_id,) if record.tag_name else (),
+                tags=row_tags,
             )
 
     def edit_record(self, record_id: str) -> None:
@@ -530,10 +671,11 @@ class TimeRecorderApp:
         open_edit_dialog(
             self.root,
             name=record.name,
-            start_time=format_datetime(record.start_time),
-            end_time=format_datetime(record.end_time),
+            start_time=format_display_datetime(record.start_time),
+            end_time=format_display_datetime(record.end_time),
             tag_name=record.tag_name,
             tag_color=record.tag_color,
+            tag_colors=self.tag_colors,
             note=record.note,
             save=save_changes,
         )
@@ -547,7 +689,7 @@ class TimeRecorderApp:
         else:
             self.status_var.set(
                 "当前起点：{}。输入名称后点击保存；双击记录可修改。".format(
-                    format_datetime(previous_click)
+                    format_display_datetime(previous_click)
                 )
             )
 

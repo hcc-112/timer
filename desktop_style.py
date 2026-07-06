@@ -54,6 +54,8 @@ class DesktopWidgets:
 
     tree: ttk.Treeview
     name_entry: BrutalistEntry
+    tag_entry: BrutalistEntry
+    tag_list_frame: tk.Frame
     action_buttons: Tuple[BrutalistButton, ...]
 
 
@@ -223,18 +225,22 @@ def _build_color_picker(
 ) -> tk.Frame:
     """Create the small shared swatch picker used by the main form and editor."""
     picker = tk.Frame(parent, bg=BACKGROUND)
+    buttons = []
 
-    def choose(color: str) -> None:
-        color_var.set(color)
+    def refresh_selection(*_args) -> None:
+        current_color = color_var.get() or colors[0][1]
         for button in buttons:
-            selected = button.color == color
+            selected = button.color == current_color
             button.config(
                 relief="solid" if selected else "flat",
                 bd=1 if selected else 0,
                 text="✓" if selected else "",
             )
 
-    buttons = []
+    def choose(color: str) -> None:
+        color_var.set(color)
+        refresh_selection()
+
     for label, color in colors:
         button = tk.Button(
             picker,
@@ -253,7 +259,8 @@ def _build_color_picker(
         button.pack(side=tk.LEFT, padx=(0, 6))
         buttons.append(button)
 
-    choose(color_var.get() or colors[0][1])
+    color_var.trace_add("write", refresh_selection)
+    refresh_selection()
     return picker
 
 
@@ -408,6 +415,18 @@ def build_desktop(
     color_picker = _build_color_picker(controls, tag_color_var)
     color_picker.grid(row=1, column=3, sticky=tk.W, padx=(8, 12), pady=(4, 8))
 
+    saved_tag_label = tk.Label(
+        controls,
+        text="已用标签：",
+        bg=BACKGROUND,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10, "bold"),
+    )
+    saved_tag_label.grid(row=2, column=2, sticky=tk.NW, pady=(0, 8), padx=(0, 0))
+
+    tag_list_frame = tk.Frame(controls, bg=BACKGROUND)
+    tag_list_frame.grid(row=2, column=3, sticky=tk.EW, padx=(8, 12), pady=(0, 8))
+
     # Row 1-2 Span: Tall Vibrant Blue Record Button on the right
     record_button = BrutalistButton(
         controls,
@@ -417,7 +436,7 @@ def build_desktop(
         fg="#FFFFFF",
         font=(FONT_FAMILY, 10, "bold"),
     )
-    record_button.grid(row=0, column=4, rowspan=2, sticky=tk.NSEW, padx=(4, 12), pady=8)
+    record_button.grid(row=0, column=4, rowspan=3, sticky=tk.NSEW, padx=(4, 12), pady=8)
 
     # 2. Status Row (displays the last recorded time)
     status_frame = tk.Frame(outer, bg=BACKGROUND)
@@ -520,6 +539,8 @@ def build_desktop(
     return DesktopWidgets(
         tree=tree,
         name_entry=name_entry,
+        tag_entry=tag_entry,
+        tag_list_frame=tag_list_frame,
         action_buttons=(record_button, delete_button, reset_button, export_button),
     )
 
@@ -532,6 +553,7 @@ def open_edit_dialog(
     end_time: str,
     tag_name: str,
     tag_color: str,
+    tag_colors: dict[str, str],
     note: str,
     save: Callable[[str, str, str, str, str, str], None],
 ) -> None:
@@ -547,6 +569,13 @@ def open_edit_dialog(
     end_var = tk.StringVar(value=end_time)
     tag_var = tk.StringVar(value=tag_name)
     tag_color_var = tk.StringVar(value=tag_color or TAG_COLORS[0][1])
+
+    def apply_known_tag_color(*_args: object) -> None:
+        known_color = tag_colors.get(tag_var.get().strip())
+        if known_color:
+            tag_color_var.set(known_color)
+
+    tag_var.trace_add("write", apply_known_tag_color)
 
     # Wrap container in a light shadow frame / normal border
     panel_shadow = tk.Frame(dialog, bg=BACKGROUND)
@@ -584,7 +613,6 @@ def open_edit_dialog(
             padx=(12, 0),
         )
         
-        # Brutalist entry
         entry = BrutalistEntry(
             panel,
             textvariable=variable,
@@ -603,7 +631,7 @@ def open_edit_dialog(
 
     hint = tk.Label(
         panel,
-        text="时间格式：2026-06-24 09:30:00",
+        text="时间格式：06-24 09:30:00",
         bg=BACKGROUND,
         fg=MUTED_TEXT,
         font=(FONT_FAMILY, 9),
