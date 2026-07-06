@@ -3,6 +3,9 @@ from datetime import date, datetime, timezone
 
 from time_recorder import (
     TimeRecord,
+    format_table_duration,
+    format_table_tag,
+    format_table_time,
     record_time_bucket,
     records_for_date,
     summarize_records_by_tag,
@@ -29,6 +32,25 @@ def make_record(
 
 
 class DatePageLogicTests(unittest.TestCase):
+    def test_table_time_omits_date(self) -> None:
+        value = datetime(2026, 7, 6, 9, 5, 3, tzinfo=timezone.utc)
+
+        self.assertEqual(format_table_time(value), "09:05")
+
+    def test_table_duration_omits_seconds(self) -> None:
+        self.assertEqual(format_table_duration(3725), "01:02")
+
+    def test_table_tag_omits_color_marker(self) -> None:
+        record = make_record(
+            1,
+            datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc),
+            datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc),
+            tag_name="工作",
+            tag_color="#DCFCE7",
+        )
+
+        self.assertEqual(format_table_tag(record), "工作")
+
     def test_records_belong_to_end_date(self) -> None:
         record = make_record(
             1,

@@ -565,6 +565,21 @@ def build_desktop(
     )
     next_day_button.pack(side=tk.LEFT)
 
+    view_mode = {"current": "table"}
+
+    def toggle_history_view() -> None:
+        if view_mode["current"] == "table":
+            view_mode["current"] = "chart"
+            table_shadow.pack_forget()
+            stats_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 0), before=actions_frame)
+            view_button.configure(text="表格")
+            return
+
+        view_mode["current"] = "table"
+        stats_frame.pack_forget()
+        table_shadow.pack(fill=tk.BOTH, expand=True, before=actions_frame)
+        view_button.configure(text="饼图")
+
     date_label = tk.Label(
         date_nav,
         text="",
@@ -574,6 +589,16 @@ def build_desktop(
         anchor=tk.CENTER,
     )
     date_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+    view_button = BrutalistButton(
+        date_nav,
+        text="饼图",
+        command=toggle_history_view,
+        bg=PANEL,
+        fg=ACCENT,
+        font=(FONT_FAMILY, 9, "bold"),
+    )
+    view_button.pack(side=tk.RIGHT)
 
     table_shadow = tk.Frame(history_panel, bg=BACKGROUND)
     table_shadow.pack(fill=tk.BOTH, expand=True)
@@ -602,12 +627,12 @@ def build_desktop(
     tree.heading("end", text="结束时间")
     tree.heading("duration", text="时长")
     tree.heading("note", text="备注")
-    tree.column("name", width=150, minwidth=110)
+    tree.column("name", width=190, minwidth=120)
     tree.column("tag", width=110, minwidth=80, anchor=tk.CENTER)
-    tree.column("start", width=140, minwidth=120, anchor=tk.CENTER)
-    tree.column("end", width=140, minwidth=120, anchor=tk.CENTER)
-    tree.column("duration", width=96, minwidth=84, anchor=tk.CENTER)
-    tree.column("note", width=230, minwidth=120)
+    tree.column("start", width=74, minwidth=64, anchor=tk.CENTER)
+    tree.column("end", width=74, minwidth=64, anchor=tk.CENTER)
+    tree.column("duration", width=74, minwidth=64, anchor=tk.CENTER)
+    tree.column("note", width=312, minwidth=150)
     tree.grid(row=0, column=0, sticky=tk.NSEW)
 
     def edit_double_clicked_row(event: tk.Event) -> str:
@@ -630,21 +655,21 @@ def build_desktop(
         highlightthickness=1,
         bd=0,
     )
-    stats_frame.pack(fill=tk.X, pady=(8, 0))
     stats_frame.columnconfigure(1, weight=1)
+    stats_frame.rowconfigure(0, weight=1)
 
     stats_canvas = tk.Canvas(
         stats_frame,
-        width=150,
-        height=112,
+        width=220,
+        height=180,
         bg=PANEL,
         highlightthickness=0,
         bd=0,
     )
-    stats_canvas.grid(row=0, column=0, sticky=tk.W, padx=(12, 8), pady=8)
+    stats_canvas.grid(row=0, column=0, sticky=tk.NSEW, padx=(24, 16), pady=20)
 
     stats_list_frame = tk.Frame(stats_frame, bg=PANEL)
-    stats_list_frame.grid(row=0, column=1, sticky=tk.NSEW, padx=(0, 12), pady=8)
+    stats_list_frame.grid(row=0, column=1, sticky=tk.NSEW, padx=(0, 24), pady=20)
 
     # Actions row inside history panel
     actions_frame = tk.Frame(history_panel, bg=BACKGROUND)

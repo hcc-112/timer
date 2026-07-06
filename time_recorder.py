@@ -23,14 +23,6 @@ DEFAULT_DB_PATH = Path(__file__).resolve().with_name("time_records.db")
 DEFAULT_LOG_PATH = Path(__file__).resolve().with_name("time_recorder.log")
 LOGGER = logging.getLogger("time_recorder")
 HIDDEN_TAGS_KEY = "hidden_tags"
-TAG_MARKERS = {
-    "#DBEAFE": "蓝",
-    "#DCFCE7": "绿",
-    "#FEF9C3": "黄",
-    "#FCE7F3": "粉",
-    "#FFEDD5": "橙",
-    "#E5E7EB": "灰",
-}
 UNTAGGED_LABEL = "未标记"
 UNTAGGED_COLOR = "#E5E7EB"
 SEPARATOR_PREFIX = "separator:"
@@ -373,11 +365,26 @@ def format_display_datetime(value: datetime) -> str:
     return value.strftime("%m-%d %H:%M:%S")
 
 
+def format_table_time(value: datetime) -> str:
+    return value.strftime("%H:%M")
+
+
 def format_duration(total_seconds: float) -> str:
     seconds = max(0, int(round(total_seconds)))
     hours, remainder = divmod(seconds, 3600)
     minutes, seconds = divmod(remainder, 60)
     return "{:02d}:{:02d}:{:02d}".format(hours, minutes, seconds)
+
+
+def format_table_duration(total_seconds: float) -> str:
+    seconds = max(0, int(round(total_seconds)))
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+    return "{:02d}:{:02d}".format(hours, minutes)
+
+
+def format_table_tag(record: TimeRecord) -> str:
+    return record.tag_name
 
 
 def parse_edited_datetime(value: str, original: datetime) -> datetime:
@@ -485,12 +492,6 @@ class TimeRecorderApp:
         self.root.report_callback_exception = self.report_callback_exception
         self._refresh_records()
         self._refresh_status()
-
-    def _format_record_tag(self, record: TimeRecord) -> str:
-        if not record.tag_name:
-            return ""
-        marker = TAG_MARKERS.get(record.tag_color, "色")
-        return "{} | {}".format(marker, record.tag_name)
 
     def _apply_known_tag_color(self, *_args: object) -> None:
         tag_name = self.tag_var.get().strip()
@@ -662,26 +663,18 @@ class TimeRecorderApp:
         )
 
     def _insert_record_row(self, record: TimeRecord) -> None:
-        # Treeview cannot color only the tag cell. Use the tag's light
-        # background color on the row so the table visibly carries it.
-        row_tags = ()
-        if record.tag_name:
-            row_tag = "tag_color_{}".format(record.tag_color.lstrip("#"))
-            self.tree.tag_configure(row_tag, background=record.tag_color)
-            row_tags = (row_tag,)
         self.tree.insert(
             "",
             tk.END,
             iid=str(record.record_id),
             values=(
                 record.name,
-                self._format_record_tag(record),
-                format_display_datetime(record.start_time),
-                format_display_datetime(record.end_time),
-                format_duration(record.duration_seconds),
+                format_table_tag(record),
+                format_table_time(record.start_time),
+                format_table_time(record.end_time),
+                format_table_duration(record.duration_seconds),
                 record.note,
             ),
-            tags=row_tags,
         )
 
     def _render_tag_summary(self, summaries: Sequence[TagSummary]) -> None:
@@ -691,13 +684,13 @@ class TimeRecorderApp:
 
         total_seconds = sum(summary.duration_seconds for summary in summaries)
         if total_seconds <= 0:
-            self.stats_canvas.create_oval(34, 14, 116, 96, outline="#D1D5DB", width=2)
+            self.stats_canvas.create_oval(34, 18, 178, 162, outline="#D1D5DB", width=2)
             self.stats_canvas.create_text(
-                75,
-                55,
+                106,
+                90,
                 text="暂无",
                 fill="#6B7280",
-                font=("Microsoft YaHei", 10),
+                font=("Microsoft YaHei", 11),
             )
             tk.Label(
                 self.stats_list_frame,
@@ -713,14 +706,14 @@ class TimeRecorderApp:
             extent = 360.0 * summary.duration_seconds / total_seconds
             self.stats_canvas.create_arc(
                 24,
-                6,
-                126,
-                108,
+                8,
+                188,
+                172,
                 start=start_angle,
                 extent=extent,
                 fill=summary.color,
                 outline="#FFFFFF",
-                width=1,
+                width=2,
             )
             start_angle += extent
 
