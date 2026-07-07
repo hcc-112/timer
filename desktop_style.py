@@ -289,7 +289,7 @@ def _configure_theme(root: tk.Tk) -> None:
     )
     style.map(
         "Treeview",
-        background=[("selected", "#FEF08A")],  # Marker yellow selection highlight
+        background=[("selected", "#E5E7EB")],
         foreground=[("selected", "#000000")],
     )
     style.configure(
