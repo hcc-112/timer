@@ -13,7 +13,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from types import TracebackType
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from desktop_style import DesktopActions, build_desktop, open_edit_dialog
 
@@ -479,6 +479,7 @@ class TimeRecorderApp:
             ),
         )
         self.tree = widgets.tree
+        self.scrollbar = widgets.scrollbar
         self.name_entry = widgets.name_entry
         self.tag_entry = widgets.tag_entry
         self.tag_list_frame = widgets.tag_list_frame
@@ -486,12 +487,34 @@ class TimeRecorderApp:
         self.stats_canvas = widgets.stats_canvas
         self.stats_list_frame = widgets.stats_list_frame
         self.action_buttons = widgets.action_buttons
+        self.tag_cell_data: dict[str, Tuple[str, str]] = {}
+        self.tag_cell_labels: dict[str, tk.Label] = {}
+        self._tag_cell_refresh_after_id: Optional[str] = None
         self.tag_var.trace_add("write", self._apply_known_tag_color)
+        self._bind_tag_cell_refresh()
 
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.report_callback_exception = self.report_callback_exception
         self._refresh_records()
         self._refresh_status()
+
+    def _bind_tag_cell_refresh(self) -> None:
+        self.scrollbar.configure(command=self._scroll_tree)
+        self.tree.configure(yscrollcommand=self._set_tree_scrollbar)
+        self.tree.bind("<Configure>", self._schedule_tag_cell_refresh, add="+")
+        self.tree.bind("<MouseWheel>", self._schedule_tag_cell_refresh, add="+")
+        self.tree.bind("<ButtonRelease-1>", self._schedule_tag_cell_refresh, add="+")
+        self.tree.bind("<KeyRelease-Up>", self._schedule_tag_cell_refresh, add="+")
+        self.tree.bind("<KeyRelease-Down>", self._schedule_tag_cell_refresh, add="+")
+        self.tree.bind("<<TreeviewSelect>>", self._schedule_tag_cell_refresh, add="+")
+
+    def _set_tree_scrollbar(self, first: str, last: str) -> None:
+        self.scrollbar.set(first, last)
+        self._schedule_tag_cell_refresh()
+
+    def _scroll_tree(self, *args: object) -> None:
+        self.tree.yview(*args)
+        self._schedule_tag_cell_refresh()
 
     def _apply_known_tag_color(self, *_args: object) -> None:
         tag_name = self.tag_var.get().strip()
@@ -647,6 +670,76 @@ class TimeRecorderApp:
     def _refresh_date_label(self) -> None:
         self.date_label.config(text=self.current_date.strftime("%Y-%m-%d"))
 
+    def _schedule_tag_cell_refresh(self, *_args: object) -> None:
+        if self._tag_cell_refresh_after_id is not None:
+            return
+        self._tag_cell_refresh_after_id = self.root.after_idle(
+            self._refresh_tag_cell_labels
+        )
+
+    def _refresh_tag_cell_labels(self) -> None:
+        self._tag_cell_refresh_after_id = None
+        stale_item_ids = [
+            item_id
+            for item_id in self.tag_cell_labels
+            if item_id not in self.tag_cell_data or not self.tree.exists(item_id)
+        ]
+        for item_id in stale_item_ids:
+            self.tag_cell_labels.pop(item_id).destroy()
+
+        for item_id, (tag_text, tag_color) in self.tag_cell_data.items():
+            if not self.tree.exists(item_id):
+                continue
+            bbox = self.tree.bbox(item_id, "tag")
+            label = self.tag_cell_labels.get(item_id)
+            if not bbox:
+                if label is not None:
+                    label.place_forget()
+                continue
+
+            if label is None:
+                label = tk.Label(
+                    self.tree,
+                    anchor=tk.CENTER,
+                    bd=0,
+                    font=("Microsoft YaHei", 10),
+                    fg="#111827",
+                    padx=0,
+                    pady=0,
+                )
+                label.bind(
+                    "<Button-1>",
+                    lambda _event, value=item_id: self._select_tag_cell_row(value),
+                )
+                label.bind(
+                    "<Double-1>",
+                    lambda _event, value=item_id: self._edit_tag_cell_row(value),
+                )
+                label.bind("<MouseWheel>", self._forward_tag_cell_mousewheel)
+                self.tag_cell_labels[item_id] = label
+
+            x, y, width, height = bbox
+            label.configure(text=tag_text, bg=tag_color or "#DBEAFE")
+            label.place(x=x, y=y, width=width, height=height)
+            label.lift()
+
+    def _select_tag_cell_row(self, item_id: str) -> str:
+        if self.tree.exists(item_id):
+            self.tree.focus(item_id)
+            self.tree.selection_set(item_id)
+            self._schedule_tag_cell_refresh()
+        return "break"
+
+    def _edit_tag_cell_row(self, item_id: str) -> str:
+        self._select_tag_cell_row(item_id)
+        self.edit_record(item_id)
+        return "break"
+
+    def _forward_tag_cell_mousewheel(self, event: tk.Event) -> str:
+        self.tree.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        self._schedule_tag_cell_refresh()
+        return "break"
+
     def _insert_separator_row(self, bucket_id: str, label: str) -> None:
         separator_tag = "time_separator"
         self.tree.tag_configure(
@@ -663,13 +756,18 @@ class TimeRecorderApp:
         )
 
     def _insert_record_row(self, record: TimeRecord) -> None:
+        item_id = str(record.record_id)
+        self.tag_cell_data[item_id] = (
+            format_table_tag(record),
+            record.tag_color.strip() or "#DBEAFE",
+        )
         self.tree.insert(
             "",
             tk.END,
-            iid=str(record.record_id),
+            iid=item_id,
             values=(
-                record.name,
                 format_table_tag(record),
+                record.name,
                 format_table_time(record.start_time),
                 format_table_time(record.end_time),
                 format_table_duration(record.duration_seconds),
@@ -777,6 +875,10 @@ class TimeRecorderApp:
             )
 
     def _refresh_records(self) -> None:
+        for label in self.tag_cell_labels.values():
+            label.destroy()
+        self.tag_cell_labels.clear()
+        self.tag_cell_data.clear()
         self.tree.delete(*self.tree.get_children())
         records = self.store.list_records()
         self._refresh_tags(records)
@@ -791,6 +893,7 @@ class TimeRecorderApp:
                 for record in records_by_bucket[bucket_id]:
                     self._insert_record_row(record)
         self._render_tag_summary(summarize_records_by_tag(day_records))
+        self._schedule_tag_cell_refresh()
 
     def edit_record(self, record_id: str) -> None:
         if not is_record_item_id(record_id):

@@ -57,6 +57,7 @@ class DesktopWidgets:
     """Interactive widgets needed by the application controller."""
 
     tree: ttk.Treeview
+    scrollbar: ttk.Scrollbar
     name_entry: BrutalistEntry
     tag_entry: BrutalistEntry
     tag_list_frame: tk.Frame
@@ -614,7 +615,7 @@ def build_desktop(
     table_frame.columnconfigure(0, weight=1)
     table_frame.rowconfigure(0, weight=1)
 
-    columns = ("name", "tag", "start", "end", "duration", "note")
+    columns = ("tag", "name", "start", "end", "duration", "note")
     tree = ttk.Treeview(
         table_frame,
         columns=columns,
@@ -705,6 +706,7 @@ def build_desktop(
     name_entry.focus_set()
     return DesktopWidgets(
         tree=tree,
+        scrollbar=scrollbar,
         name_entry=name_entry,
         tag_entry=tag_entry,
         tag_list_frame=tag_list_frame,
