@@ -4,3 +4,5 @@ time_records.db
 
 time_recorder.log
 __pycache__/
+__pycache__/time_recorder.cpython-38.pyc
+__pycache__/test_time_recorder.cpython-38.pyc

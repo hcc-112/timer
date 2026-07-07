@@ -13,6 +13,7 @@ from time_recorder import (
     record_time_bucket,
     records_for_date,
     summarize_records_by_tag,
+    total_record_duration_seconds,
 )
 
 
@@ -132,7 +133,7 @@ class DatePageLogicTests(unittest.TestCase):
         self.assertEqual(summaries["未标记"].duration_seconds, 30.0)
         self.assertEqual(summaries["未标记"].color, "#E5E7EB")
 
-    def test_summarize_records_by_tag_ignores_zero_duration_markers(self) -> None:
+    def test_summarize_records_by_tag_keeps_zero_duration_tags(self) -> None:
         records = [
             make_record(
                 1,
@@ -154,8 +155,29 @@ class DatePageLogicTests(unittest.TestCase):
 
         summaries = {summary.label: summary for summary in summarize_records_by_tag(records)}
 
-        self.assertEqual(set(summaries), {"工作"})
+        self.assertEqual(set(summaries), {"工作", "重置"})
         self.assertEqual(summaries["工作"].duration_seconds, 60.0)
+        self.assertEqual(summaries["重置"].duration_seconds, 0.0)
+
+    def test_total_record_duration_uses_stored_durations(self) -> None:
+        records = [
+            make_record(
+                1,
+                datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc),
+                datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc),
+                duration_seconds=120.0,
+            ),
+            TimeRecord(
+                record_id=2,
+                name="閲嶆柊璁剧疆璧风偣",
+                start_time=datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc),
+                end_time=datetime(2026, 7, 6, 11, 0, tzinfo=timezone.utc),
+                duration_seconds=3600.0,
+                note="",
+            ),
+        ]
+
+        self.assertEqual(total_record_duration_seconds(records), 3720.0)
 
     def test_reset_marker_is_effectively_zero_even_with_stored_duration(self) -> None:
         record = TimeRecord(
@@ -168,7 +190,8 @@ class DatePageLogicTests(unittest.TestCase):
         )
 
         self.assertEqual(effective_duration_seconds(record), 0.0)
-        self.assertEqual(summarize_records_by_tag([record]), [])
+        summaries = {summary.label: summary for summary in summarize_records_by_tag([record])}
+        self.assertEqual(summaries["未标记"].duration_seconds, 86400.0)
 
     def test_record_reset_start_creates_zero_duration_marker(self) -> None:
         start_at = datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc)

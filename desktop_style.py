@@ -63,7 +63,8 @@ class DesktopWidgets:
     tag_list_frame: tk.Frame
     date_label: tk.Label
     stats_canvas: tk.Canvas
-    stats_list_frame: tk.Frame
+    chart_tag_list_frame: tk.Frame
+    overview_stats_frame: tk.Frame
     action_buttons: Tuple[BrutalistButton, ...]
 
 
@@ -546,22 +547,6 @@ def build_desktop(
     main_panel.columnconfigure(0, weight=1)
     main_panel.rowconfigure(2, weight=1)
 
-    status = tk.Label(
-        main_panel,
-        textvariable=status_var,
-        bg=BACKGROUND,
-        fg=MUTED_TEXT,
-        font=(FONT_FAMILY, 9),
-        anchor=tk.W,
-        justify=tk.LEFT,
-    )
-    status.grid(row=0, column=0, sticky=tk.EW, padx=4, pady=(0, 8))
-
-    def update_status_wrap(event: tk.Event) -> None:
-        status.configure(wraplength=max(240, event.width - 4))
-
-    main_panel.bind("<Configure>", update_status_wrap)
-
     date_nav = tk.Frame(main_panel, bg=BACKGROUND)
     date_nav.grid(row=1, column=0, sticky=tk.EW, pady=(0, 10))
 
@@ -595,7 +580,7 @@ def build_desktop(
     )
     next_day_button.pack(side=tk.LEFT)
 
-    view_mode = {"current": "table"}
+    view_mode = {"current": "chart"}
 
     def toggle_history_view() -> None:
         if view_mode["current"] == "table":
@@ -622,7 +607,7 @@ def build_desktop(
 
     view_button = BrutalistButton(
         date_nav,
-        text="饼图",
+        text="表格",
         command=toggle_history_view,
         bg=PANEL,
         fg=ACCENT,
@@ -637,7 +622,6 @@ def build_desktop(
         highlightthickness=1,
         bd=0,
     )
-    table_frame.grid(row=2, column=0, sticky=tk.NSEW)
     table_frame.columnconfigure(0, weight=1)
     table_frame.rowconfigure(0, weight=1)
 
@@ -682,6 +666,7 @@ def build_desktop(
         highlightthickness=1,
         bd=0,
     )
+    stats_frame.grid(row=2, column=0, sticky=tk.NSEW)
     stats_frame.columnconfigure(1, weight=1)
     stats_frame.rowconfigure(0, weight=1)
 
@@ -695,8 +680,8 @@ def build_desktop(
     )
     stats_canvas.grid(row=0, column=0, sticky=tk.NSEW, padx=(24, 16), pady=20)
 
-    stats_list_frame = tk.Frame(stats_frame, bg=PANEL)
-    stats_list_frame.grid(row=0, column=1, sticky=tk.NSEW, padx=(0, 24), pady=20)
+    chart_tag_list_frame = tk.Frame(stats_frame, bg=PANEL)
+    chart_tag_list_frame.grid(row=0, column=1, sticky=tk.NSEW, padx=(0, 24), pady=20)
 
     sidebar = tk.Frame(content, bg=BACKGROUND, width=176)
     sidebar.grid(row=0, column=1, sticky=tk.NSEW)
@@ -719,30 +704,8 @@ def build_desktop(
         font=(FONT_FAMILY, 10, "bold"),
     ).pack(anchor=tk.W, padx=10, pady=(10, 8))
 
-    stats_list_frame = tk.Frame(overview_frame, bg=PANEL)
-    stats_list_frame.pack(fill=tk.X, padx=10, pady=(0, 10))
-
-    # Actions row inside history panel
-    actions_frame = tk.Frame(main_panel, bg=BACKGROUND)
-    actions_frame.grid(row=3, column=0, sticky=tk.EW, pady=(10, 0))
-    
-    delete_button = BrutalistButton(
-        actions_frame,
-        text="删除选中记录",
-        command=actions.delete,
-        bg=DANGER,
-        fg="#FFFFFF",
-    )
-    delete_button.pack(side=tk.LEFT)
-    
-    export_button = BrutalistButton(
-        actions_frame,
-        text="导出 CSV",
-        command=actions.export,
-        bg=PANEL,
-        fg=ACCENT,
-    )
-    export_button.pack(side=tk.RIGHT)
+    overview_stats_frame = tk.Frame(overview_frame, bg=PANEL)
+    overview_stats_frame.pack(fill=tk.X, padx=10, pady=(0, 10))
 
     name_entry.focus_set()
     return DesktopWidgets(
@@ -753,8 +716,9 @@ def build_desktop(
         tag_list_frame=tag_list_frame,
         date_label=date_label,
         stats_canvas=stats_canvas,
-        stats_list_frame=stats_list_frame,
-        action_buttons=(record_button, reset_button, delete_button, export_button),
+        chart_tag_list_frame=chart_tag_list_frame,
+        overview_stats_frame=overview_stats_frame,
+        action_buttons=(record_button, reset_button),
     )
 
 

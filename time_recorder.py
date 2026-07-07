@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import math
 import sqlite3
 import tkinter as tk
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from tkinter import filedialog, messagebox
 from types import TracebackType
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from desktop_style import DesktopActions, build_desktop, open_edit_dialog
+from desktop_style import PANEL, DesktopActions, build_desktop, open_edit_dialog
 
 
 APP_TITLE = "时间记录器"
@@ -25,8 +26,9 @@ LOGGER = logging.getLogger("time_recorder")
 HIDDEN_TAGS_KEY = "hidden_tags"
 UNTAGGED_LABEL = "未标记"
 UNTAGGED_COLOR = "#E5E7EB"
-RESET_MARKER_NAME = ""
-RESET_MARKER_NOTE = ""
+RESET_MARKER_NAME = "-"
+RESET_MARKER_LEGACY_NAMES = {"重新设置起点"}
+RESET_MARKER_NOTE = "reset_start"
 SEPARATOR_PREFIX = "separator:"
 TIME_BUCKETS = (
     ("morning", "上午 00:00-12:00", 0, 12),
@@ -444,7 +446,13 @@ def format_table_tag(record: TimeRecord) -> str:
 
 
 def is_reset_marker_values(name: str, note: str) -> bool:
-    return name.strip() == RESET_MARKER_NAME or note.strip() == RESET_MARKER_NOTE
+    clean_name = name.strip()
+    clean_note = note.strip()
+    return (
+        clean_name == RESET_MARKER_NAME
+        or clean_name in RESET_MARKER_LEGACY_NAMES
+        or clean_note == RESET_MARKER_NOTE
+    )
 
 
 def is_reset_marker(record: Optional[TimeRecord]) -> bool:
@@ -493,15 +501,16 @@ def summarize_records_by_tag(records: Sequence[TimeRecord]) -> List[TagSummary]:
     totals: dict[str, float] = {}
     colors: dict[str, str] = {}
     for record in records:
-        duration_seconds = effective_duration_seconds(record)
-        if duration_seconds <= 0:
-            continue
         label = record.tag_name.strip() or UNTAGGED_LABEL
         color = record.tag_color.strip() or UNTAGGED_COLOR
         if label == UNTAGGED_LABEL:
             color = UNTAGGED_COLOR
-        totals[label] = totals.get(label, 0.0) + duration_seconds
+        duration_seconds = record.duration_seconds
         colors.setdefault(label, color)
+        totals.setdefault(label, 0.0)
+        if duration_seconds <= 0:
+            continue
+        totals[label] = totals.get(label, 0.0) + duration_seconds
     return [
         TagSummary(label, colors[label], duration)
         for label, duration in sorted(
@@ -509,6 +518,10 @@ def summarize_records_by_tag(records: Sequence[TimeRecord]) -> List[TagSummary]:
             key=lambda item: (-item[1], item[0]),
         )
     ]
+
+
+def total_record_duration_seconds(records: Sequence[TimeRecord]) -> float:
+    return sum(record.duration_seconds for record in records)
 
 
 def is_record_item_id(item_id: str) -> bool:
@@ -556,7 +569,8 @@ class TimeRecorderApp:
         self.tag_list_frame = widgets.tag_list_frame
         self.date_label = widgets.date_label
         self.stats_canvas = widgets.stats_canvas
-        self.stats_list_frame = widgets.stats_list_frame
+        self.chart_tag_list_frame = widgets.chart_tag_list_frame
+        self.overview_stats_frame = widgets.overview_stats_frame
         self.action_buttons = widgets.action_buttons
         self.tag_cell_data: dict[str, Tuple[str, str]] = {}
         self.tag_cell_labels: dict[str, tk.Label] = {}
@@ -577,6 +591,7 @@ class TimeRecorderApp:
         self.tree.bind("<ButtonRelease-1>", self._schedule_tag_cell_refresh, add="+")
         self.tree.bind("<KeyRelease-Up>", self._schedule_tag_cell_refresh, add="+")
         self.tree.bind("<KeyRelease-Down>", self._schedule_tag_cell_refresh, add="+")
+        self.tree.bind("<Delete>", self._delete_selected_from_keyboard, add="+")
         self.tree.bind("<<TreeviewSelect>>", self._schedule_tag_cell_refresh, add="+")
 
     def _set_tree_scrollbar(self, first: str, last: str) -> None:
@@ -821,6 +836,10 @@ class TimeRecorderApp:
         self._schedule_tag_cell_refresh()
         return "break"
 
+    def _delete_selected_from_keyboard(self, _event: tk.Event) -> str:
+        self._run_action("删除记录", lambda: self._delete_selected(confirm=False))
+        return "break"
+
     def _insert_separator_row(self, bucket_id: str, label: str) -> None:
         separator_tag = "time_separator"
         self.tree.tag_configure(
@@ -866,13 +885,16 @@ class TimeRecorderApp:
         summaries: Sequence[TagSummary],
     ) -> None:
         self.stats_canvas.delete("all")
-        for child in self.stats_list_frame.winfo_children():
+        for child in self.chart_tag_list_frame.winfo_children():
+            child.destroy()
+        for child in self.overview_stats_frame.winfo_children():
             child.destroy()
 
-        total_seconds = sum(summary.duration_seconds for summary in summaries)
+        total_seconds = total_record_duration_seconds(day_records)
+        chart_total_seconds = sum(summary.duration_seconds for summary in summaries)
 
         def add_stat_row(label: str, value: str, muted: bool = False) -> None:
-            row = tk.Frame(self.stats_list_frame, bg=self.stats_list_frame.cget("bg"))
+            row = tk.Frame(self.overview_stats_frame, bg=self.overview_stats_frame.cget("bg"))
             row.pack(fill=tk.X, pady=(0, 5))
             tk.Label(
                 row,
@@ -889,11 +911,60 @@ class TimeRecorderApp:
                 font=("Microsoft YaHei", 9),
             ).pack(side=tk.RIGHT)
 
+        def render_tag_rows(parent: tk.Frame, include_title: bool) -> None:
+            if include_title:
+                tk.Label(
+                    parent,
+                    text="标签时长分布",
+                    bg=parent.cget("bg"),
+                    fg="#111827",
+                    font=("Microsoft YaHei", 10, "bold"),
+                ).pack(anchor=tk.W, pady=(0, 8))
+
+            if not summaries:
+                tk.Label(
+                    parent,
+                    text="当日暂无记录",
+                    bg=parent.cget("bg"),
+                    fg="#6B7280",
+                    font=("Microsoft YaHei", 9),
+                ).pack(anchor=tk.W)
+                return
+
+            for summary in summaries:
+                row = tk.Frame(parent, bg=parent.cget("bg"))
+                row.pack(fill=tk.X, pady=(0, 5))
+                swatch = tk.Frame(
+                    row,
+                    bg=summary.color,
+                    width=8,
+                    height=8,
+                    highlightthickness=1,
+                    highlightbackground="#D1D5DB",
+                )
+                swatch.pack(side=tk.LEFT, padx=(0, 6), pady=4)
+                swatch.pack_propagate(False)
+                percent = summary.duration_seconds / chart_total_seconds * 100.0 if chart_total_seconds > 0 else 0.0
+                tk.Label(
+                    row,
+                    text=summary.label,
+                    bg=row.cget("bg"),
+                    fg="#334155",
+                    font=("Microsoft YaHei", 9),
+                ).pack(side=tk.LEFT)
+                tk.Label(
+                    row,
+                    text="{}   {:.1f}%".format(format_table_duration(summary.duration_seconds), percent),
+                    bg=row.cget("bg"),
+                    fg="#334155",
+                    font=("Microsoft YaHei", 9),
+                ).pack(side=tk.RIGHT)
+
         add_stat_row("记录条数", str(len(day_records)))
         add_stat_row("总时长", format_table_duration(total_seconds))
         bucket_totals = {bucket_id: 0.0 for bucket_id, _label, _start, _end in TIME_BUCKETS}
         for record in day_records:
-            bucket_totals[record_time_bucket(record)] += effective_duration_seconds(record)
+            bucket_totals[record_time_bucket(record)] += record.duration_seconds
         bucket_labels = {
             "morning": "上午时长",
             "afternoon": "下午时长",
@@ -902,27 +973,15 @@ class TimeRecorderApp:
         for bucket_id, _label, _start, _end in TIME_BUCKETS:
             add_stat_row(bucket_labels[bucket_id], format_table_duration(bucket_totals[bucket_id]))
 
-        first_record = min(day_records, key=lambda item: item.start_time, default=None)
-        last_record = max(day_records, key=lambda item: item.end_time, default=None)
-        tk.Frame(self.stats_list_frame, bg=self.stats_list_frame.cget("bg"), height=8).pack(fill=tk.X)
-        add_stat_row(
-            "起点时间",
-            format_display_datetime(first_record.start_time) if first_record else "--",
-        )
-        add_stat_row(
-            "最后记录",
-            format_display_datetime(last_record.end_time) if last_record else "--",
-        )
-
         tk.Label(
-            self.stats_list_frame,
+            self.overview_stats_frame,
             text="标签时长分布",
-            bg=self.stats_list_frame.cget("bg"),
+            bg=self.overview_stats_frame.cget("bg"),
             fg="#111827",
             font=("Microsoft YaHei", 10, "bold"),
         ).pack(anchor=tk.W, pady=(10, 8))
 
-        if total_seconds <= 0:
+        if chart_total_seconds <= 0:
             self.stats_canvas.create_oval(34, 18, 178, 162, outline="#D1D5DB", width=2)
             self.stats_canvas.create_text(
                 106,
@@ -931,59 +990,58 @@ class TimeRecorderApp:
                 fill="#6B7280",
                 font=("Microsoft YaHei", 11),
             )
-            tk.Label(
-                self.stats_list_frame,
-                text="当日暂无记录",
-                bg=self.stats_list_frame.cget("bg"),
-                fg="#6B7280",
-                font=("Microsoft YaHei", 9),
-            ).pack(anchor=tk.W)
-            return
+            if not summaries:
+                render_tag_rows(self.overview_stats_frame, include_title=False)
+                render_tag_rows(self.chart_tag_list_frame, include_title=True)
+                return
 
         start_angle = 90.0
-        for summary in summaries:
-            extent = 360.0 * summary.duration_seconds / total_seconds
-            self.stats_canvas.create_arc(
-                24,
-                8,
-                188,
-                172,
-                start=start_angle,
-                extent=extent,
-                fill=summary.color,
-                outline="#FFFFFF",
-                width=2,
+        if chart_total_seconds > 0:
+            for summary in summaries:
+                if summary.duration_seconds <= 0:
+                    continue
+                extent = 360.0 * summary.duration_seconds / chart_total_seconds
+                self.stats_canvas.create_arc(
+                    24,
+                    8,
+                    188,
+                    172,
+                    start=start_angle,
+                    extent=extent,
+                    fill=summary.color,
+                    outline="#FFFFFF",
+                    width=2,
+                )
+                if extent >= 10.0:
+                    label_angle = math.radians(start_angle + extent / 2.0)
+                    label_x = 106 + math.cos(label_angle) * 56
+                    label_y = 90 - math.sin(label_angle) * 56
+                    self.stats_canvas.create_text(
+                        label_x,
+                        label_y,
+                        text=summary.label,
+                        fill="#111827",
+                        font=("Microsoft YaHei", 8, "bold"),
+                    )
+                start_angle += extent
+            self.stats_canvas.create_oval(74, 58, 138, 122, fill=PANEL, outline="#FFFFFF", width=2)
+            self.stats_canvas.create_text(
+                106,
+                82,
+                text="总时长",
+                fill="#64748B",
+                font=("Microsoft YaHei", 8),
             )
-            start_angle += extent
+            self.stats_canvas.create_text(
+                106,
+                100,
+                text=format_table_duration(chart_total_seconds),
+                fill="#111827",
+                font=("Microsoft YaHei", 10, "bold"),
+            )
 
-        for summary in summaries:
-            row = tk.Frame(self.stats_list_frame, bg=self.stats_list_frame.cget("bg"))
-            row.pack(fill=tk.X, pady=(0, 5))
-            swatch = tk.Frame(
-                row,
-                bg=summary.color,
-                width=8,
-                height=8,
-                highlightthickness=1,
-                highlightbackground="#D1D5DB",
-            )
-            swatch.pack(side=tk.LEFT, padx=(0, 6), pady=4)
-            swatch.pack_propagate(False)
-            percent = summary.duration_seconds / total_seconds * 100.0
-            tk.Label(
-                row,
-                text=summary.label,
-                bg=row.cget("bg"),
-                fg="#334155",
-                font=("Microsoft YaHei", 9),
-            ).pack(side=tk.LEFT)
-            tk.Label(
-                row,
-                text="{}   {:.1f}%".format(format_table_duration(summary.duration_seconds), percent),
-                bg=row.cget("bg"),
-                fg="#334155",
-                font=("Microsoft YaHei", 9),
-            ).pack(side=tk.RIGHT)
+        render_tag_rows(self.overview_stats_frame, include_title=False)
+        render_tag_rows(self.chart_tag_list_frame, include_title=True)
 
     def record_current_time(self) -> None:
         self._run_action("记录当前时间", self._record_current_time)
@@ -1109,13 +1167,14 @@ class TimeRecorderApp:
     def delete_selected(self) -> None:
         self._run_action("删除记录", self._delete_selected)
 
-    def _delete_selected(self) -> None:
+    def _delete_selected(self, confirm: bool = True) -> None:
         selected = self.tree.selection()
         record_ids = [int(record_id) for record_id in selected if is_record_item_id(record_id)]
         if not record_ids:
-            messagebox.showinfo(APP_TITLE, "请先选择要删除的记录。", parent=self.root)
+            if confirm:
+                messagebox.showinfo(APP_TITLE, "请先选择要删除的记录。", parent=self.root)
             return
-        if not messagebox.askyesno(
+        if confirm and not messagebox.askyesno(
             APP_TITLE,
             "确定删除选中的 {} 条记录吗？".format(len(record_ids)),
             parent=self.root,
