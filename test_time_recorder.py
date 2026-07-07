@@ -1,8 +1,12 @@
 import unittest
 from datetime import date, datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from time_recorder import (
     TimeRecord,
+    TimeRecordStore,
+    effective_duration_seconds,
     format_table_duration,
     format_table_tag,
     format_table_time,
@@ -127,6 +131,96 @@ class DatePageLogicTests(unittest.TestCase):
         self.assertEqual(summaries["工作"].color, "#DCFCE7")
         self.assertEqual(summaries["未标记"].duration_seconds, 30.0)
         self.assertEqual(summaries["未标记"].color, "#E5E7EB")
+
+    def test_summarize_records_by_tag_ignores_zero_duration_markers(self) -> None:
+        records = [
+            make_record(
+                1,
+                datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc),
+                datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc),
+                duration_seconds=0.0,
+                tag_name="重置",
+                tag_color="#E5E7EB",
+            ),
+            make_record(
+                2,
+                datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc),
+                datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc),
+                duration_seconds=60.0,
+                tag_name="工作",
+                tag_color="#DCFCE7",
+            ),
+        ]
+
+        summaries = {summary.label: summary for summary in summarize_records_by_tag(records)}
+
+        self.assertEqual(set(summaries), {"工作"})
+        self.assertEqual(summaries["工作"].duration_seconds, 60.0)
+
+    def test_reset_marker_is_effectively_zero_even_with_stored_duration(self) -> None:
+        record = TimeRecord(
+            record_id=1,
+            name="重新设置起点",
+            start_time=datetime(2026, 7, 6, 16, 42, tzinfo=timezone.utc),
+            end_time=datetime(2026, 7, 7, 16, 42, tzinfo=timezone.utc),
+            duration_seconds=86400.0,
+            note="",
+        )
+
+        self.assertEqual(effective_duration_seconds(record), 0.0)
+        self.assertEqual(summarize_records_by_tag([record]), [])
+
+    def test_record_reset_start_creates_zero_duration_marker(self) -> None:
+        start_at = datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc)
+        clicked_at = datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc)
+        with TemporaryDirectory() as directory:
+            store = TimeRecordStore(Path(directory) / "records.db")
+            try:
+                store.set_previous_click(start_at)
+                record = store.record_reset_start(clicked_at)
+                records = store.list_records()
+
+                self.assertEqual(store.get_previous_click(), clicked_at)
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0], record)
+                self.assertEqual(record.name, "-")
+                self.assertEqual(record.start_time, start_at)
+                self.assertEqual(record.end_time, clicked_at)
+                self.assertEqual(record.duration_seconds, 3600.0)
+                self.assertEqual(effective_duration_seconds(record), 0.0)
+            finally:
+                store.close()
+
+    def test_list_records_keeps_reset_marker_display_duration(self) -> None:
+        clicked_at = datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc)
+        with TemporaryDirectory() as directory:
+            store = TimeRecordStore(Path(directory) / "records.db")
+            try:
+                store.connection.execute(
+                    """
+                    INSERT INTO time_records(
+                        name, start_time, end_time, duration_seconds,
+                        tag_name, tag_color, note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        "重新设置起点",
+                        clicked_at.isoformat(),
+                        clicked_at.isoformat(),
+                        86400.0,
+                        "",
+                        "#E5E7EB",
+                        "",
+                        clicked_at.isoformat(),
+                    ),
+                )
+                store.connection.commit()
+
+                record = store.list_records()[0]
+                self.assertEqual(record.duration_seconds, 86400.0)
+                self.assertEqual(effective_duration_seconds(record), 0.0)
+            finally:
+                store.close()
 
 
 if __name__ == "__main__":

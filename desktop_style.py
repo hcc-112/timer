@@ -12,20 +12,20 @@ from tkinter import messagebox, ttk
 from typing import Callable, Sequence, Tuple
 
 
-WINDOW_SIZE = "940x720"
+WINDOW_SIZE = "980x620"
 NARROW_CONTROLS_WIDTH = 760
 FONT_FAMILY = "Microsoft YaHei"
 
 # Soft utility palette colors
-BACKGROUND = "#F7F8FA"       # Quiet app background
+BACKGROUND = "#F6F8FB"       # Quiet app background
 PANEL = "#FFFFFF"            # White for inputs and table cell backgrounds
-TEXT = "#000000"             # Black text
+TEXT = "#111827"             # Near-black text
 MUTED_TEXT = "#4B5563"       # Dark grey for secondary text
 ACCENT = "#2563EB"           # Primary blue
 ACCENT_SOFT = "#DBEAFE"      # Secondary blue fill
 DANGER = "#DC2626"           # Delete action
 BORDER = "#BFDBFE"           # Button border
-SEPARATOR = "#D1D5DB"        # Neutral separators
+SEPARATOR = "#E5E7EB"        # Neutral separators
 # Preset colors keep the UI simple and make stored values predictable; a free
 # color picker would add little value for quick click-based records.
 TAG_COLORS = (
@@ -283,7 +283,7 @@ def _configure_theme(root: tk.Tk) -> None:
         background=PANEL,
         fieldbackground=PANEL,
         foreground=TEXT,
-        rowheight=30,
+        rowheight=31,
         borderwidth=0,
         font=(FONT_FAMILY, 10),
     )
@@ -294,14 +294,14 @@ def _configure_theme(root: tk.Tk) -> None:
     )
     style.configure(
         "Treeview.Heading",
-        background="#E5E7EB",
+        background="#F8FAFC",
         foreground=TEXT,
         relief="flat",
         borderwidth=1,
-        padding=(8, 6),
+        padding=(8, 8),
         font=(FONT_FAMILY, 10, "bold"),
     )
-    style.map("Treeview.Heading", background=[("active", "#D1D5DB")])
+    style.map("Treeview.Heading", background=[("active", "#EEF2F7")])
 
     # Scrollbar customization to make it flat and black-bordered
     style.configure(
@@ -309,8 +309,8 @@ def _configure_theme(root: tk.Tk) -> None:
         gripcount=0,
         background="#E5E7EB",
         troughcolor=BACKGROUND,
-        bordercolor="#000000",
-        arrowcolor="#000000",
+        bordercolor="#CBD5E1",
+        arrowcolor="#64748B",
         lightcolor="#E5E7EB",
         darkcolor="#E5E7EB",
     )
@@ -333,22 +333,19 @@ def build_desktop(
     
     _configure_theme(root)
 
-    # Outer layout container
     outer = tk.Frame(root, bg=BACKGROUND)
-    outer.pack(fill=tk.BOTH, expand=True)
+    outer.pack(fill=tk.BOTH, expand=True, padx=10, pady=(10, 8))
+    outer.columnconfigure(0, weight=1)
+    outer.rowconfigure(1, weight=1)
 
-    # 1. Main Controls Panel (Input settings)
-    controls_shadow = tk.Frame(outer, bg=BACKGROUND)
-    controls_shadow.pack(fill=tk.X, padx=12, pady=(12, 4))
-    
     controls = tk.Frame(
-        controls_shadow,
-        bg=BACKGROUND,
-        highlightbackground="#D1D5DB",
+        outer,
+        bg=PANEL,
+        highlightbackground="#E2E8F0",
         highlightthickness=1,
         bd=0,
     )
-    controls.pack(fill=tk.X, padx=0, pady=0)
+    controls.grid(row=0, column=0, sticky=tk.EW, pady=(0, 10))
     controls.columnconfigure(1, weight=1)
     controls.columnconfigure(3, weight=1)
 
@@ -356,11 +353,11 @@ def build_desktop(
     label = tk.Label(
         controls,
         text="事项：",
-        bg=BACKGROUND,
+        bg=PANEL,
         fg=TEXT,
         font=(FONT_FAMILY, 10, "bold"),
     )
-    label.grid(row=0, column=0, sticky=tk.W, pady=(8, 4), padx=(12, 0))
+    label.grid(row=0, column=0, sticky=tk.W, pady=(14, 5), padx=(18, 0))
     
     name_entry = BrutalistEntry(
         controls,
@@ -369,17 +366,17 @@ def build_desktop(
         fg=TEXT,
         font=(FONT_FAMILY, 10),
     )
-    name_entry.grid(row=0, column=1, sticky=tk.EW, padx=(8, 10), pady=(8, 4))
+    name_entry.grid(row=0, column=1, sticky=tk.EW, padx=(12, 18), pady=(14, 5), ipady=2)
     name_entry.bind("<Return>", lambda _event: actions.record())
 
     tag_label = tk.Label(
         controls,
         text="标签：",
-        bg=BACKGROUND,
+        bg=PANEL,
         fg=TEXT,
         font=(FONT_FAMILY, 10, "bold"),
     )
-    tag_label.grid(row=0, column=2, sticky=tk.W, pady=(8, 4), padx=(0, 0))
+    tag_label.grid(row=0, column=2, sticky=tk.W, pady=(14, 5), padx=(0, 0))
 
     tag_entry = BrutalistEntry(
         controls,
@@ -388,18 +385,18 @@ def build_desktop(
         fg=TEXT,
         font=(FONT_FAMILY, 10),
     )
-    tag_entry.grid(row=0, column=3, sticky=tk.EW, padx=(8, 12), pady=(8, 4))
+    tag_entry.grid(row=0, column=3, sticky=tk.EW, padx=(12, 18), pady=(14, 5), ipady=2)
     tag_entry.bind("<Return>", lambda _event: actions.record())
 
     # Row 2: Notes/Remarks
     note_label = tk.Label(
         controls,
         text="备注：",
-        bg=BACKGROUND,
+        bg=PANEL,
         fg=TEXT,
         font=(FONT_FAMILY, 10, "bold"),
     )
-    note_label.grid(row=1, column=0, sticky=tk.W, pady=(4, 8), padx=(12, 0))
+    note_label.grid(row=1, column=0, sticky=tk.W, pady=(5, 5), padx=(18, 0))
     
     note_entry = BrutalistEntry(
         controls,
@@ -408,32 +405,42 @@ def build_desktop(
         fg=TEXT,
         font=(FONT_FAMILY, 10),
     )
-    note_entry.grid(row=1, column=1, sticky=tk.EW, padx=(8, 10), pady=(4, 8))
+    note_entry.grid(row=1, column=1, sticky=tk.EW, padx=(12, 18), pady=(5, 5), ipady=2)
     note_entry.bind("<Return>", lambda _event: actions.record())
 
     color_label = tk.Label(
         controls,
         text="颜色：",
-        bg=BACKGROUND,
+        bg=PANEL,
         fg=TEXT,
         font=(FONT_FAMILY, 10, "bold"),
     )
-    color_label.grid(row=1, column=2, sticky=tk.W, pady=(4, 8), padx=(0, 0))
+    color_label.grid(row=1, column=2, sticky=tk.W, pady=(5, 5), padx=(0, 0))
 
     color_picker = _build_color_picker(controls, tag_color_var)
-    color_picker.grid(row=1, column=3, sticky=tk.W, padx=(8, 12), pady=(4, 8))
+    color_picker.configure(bg=PANEL)
+    color_picker.grid(row=1, column=3, sticky=tk.W, padx=(12, 18), pady=(5, 5))
 
     saved_tag_label = tk.Label(
         controls,
         text="已用标签：",
-        bg=BACKGROUND,
+        bg=PANEL,
         fg=TEXT,
         font=(FONT_FAMILY, 10, "bold"),
     )
-    saved_tag_label.grid(row=2, column=2, sticky=tk.NW, pady=(0, 8), padx=(0, 0))
+    saved_tag_label.grid(row=2, column=0, sticky=tk.NW, pady=(5, 14), padx=(18, 0))
 
-    tag_list_frame = tk.Frame(controls, bg=BACKGROUND)
-    tag_list_frame.grid(row=2, column=3, sticky=tk.EW, padx=(8, 12), pady=(0, 8))
+    tag_list_frame = tk.Frame(controls, bg=PANEL)
+    tag_list_frame.grid(row=2, column=1, columnspan=3, sticky=tk.EW, padx=(12, 18), pady=(5, 14))
+
+    reset_button = BrutalistButton(
+        controls,
+        text="重新设置起点",
+        command=actions.reset,
+        bg=ACCENT_SOFT,
+        fg=ACCENT,
+        font=(FONT_FAMILY, 9, "bold"),
+    )
 
     # Primary record action
     record_button = BrutalistButton(
@@ -456,48 +463,66 @@ def build_desktop(
 
         if is_narrow:
             controls.columnconfigure(1, weight=1)
-            label.grid_configure(row=0, column=0, pady=(8, 4), padx=(12, 0))
-            name_entry.grid_configure(row=0, column=1, padx=(8, 12), pady=(8, 4))
-            note_label.grid_configure(row=1, column=0, pady=(4, 4), padx=(12, 0))
-            note_entry.grid_configure(row=1, column=1, padx=(8, 12), pady=(4, 4))
-            tag_label.grid_configure(row=2, column=0, pady=(4, 4), padx=(12, 0))
-            tag_entry.grid_configure(row=2, column=1, padx=(8, 12), pady=(4, 4))
-            color_label.grid_configure(row=3, column=0, pady=(4, 4), padx=(12, 0))
-            color_picker.grid_configure(row=3, column=1, sticky=tk.W, padx=(8, 12), pady=(4, 4))
-            saved_tag_label.grid_configure(row=4, column=0, sticky=tk.NW, pady=(4, 8), padx=(12, 0))
-            tag_list_frame.grid_configure(row=4, column=1, sticky=tk.EW, padx=(8, 12), pady=(4, 8))
-            record_button.grid_configure(
+            label.grid_configure(row=0, column=0, pady=(12, 5), padx=(18, 0))
+            name_entry.grid_configure(row=0, column=1, columnspan=1, padx=(12, 18), pady=(12, 5))
+            note_label.grid_configure(row=1, column=0, pady=(5, 5), padx=(18, 0))
+            note_entry.grid_configure(row=1, column=1, columnspan=1, padx=(12, 18), pady=(5, 5))
+            tag_label.grid_configure(row=2, column=0, pady=(5, 5), padx=(18, 0))
+            tag_entry.grid_configure(row=2, column=1, columnspan=1, padx=(12, 18), pady=(5, 5))
+            color_label.grid_configure(row=3, column=0, pady=(5, 5), padx=(18, 0))
+            color_picker.grid_configure(row=3, column=1, sticky=tk.W, padx=(12, 18), pady=(5, 5))
+            saved_tag_label.grid_configure(row=4, column=0, sticky=tk.NW, pady=(5, 10), padx=(18, 0))
+            tag_list_frame.grid_configure(row=4, column=1, columnspan=1, sticky=tk.EW, padx=(12, 18), pady=(5, 10))
+            reset_button.grid_configure(
                 row=5,
                 column=0,
                 columnspan=2,
                 rowspan=1,
                 sticky=tk.EW,
-                padx=12,
-                pady=(0, 12),
+                padx=18,
+                pady=(0, 8),
+            )
+            record_button.grid_configure(
+                row=6,
+                column=0,
+                columnspan=2,
+                rowspan=1,
+                sticky=tk.EW,
+                padx=18,
+                pady=(0, 14),
             )
             return
 
         controls.columnconfigure(1, weight=1)
         controls.columnconfigure(3, weight=1)
-        controls.columnconfigure(4, minsize=132)
-        label.grid_configure(row=0, column=0, pady=(8, 4), padx=(12, 0))
-        name_entry.grid_configure(row=0, column=1, padx=(8, 10), pady=(8, 4))
-        tag_label.grid_configure(row=0, column=2, pady=(8, 4), padx=(0, 0))
-        tag_entry.grid_configure(row=0, column=3, padx=(8, 12), pady=(8, 4))
-        note_label.grid_configure(row=1, column=0, pady=(4, 8), padx=(12, 0))
-        note_entry.grid_configure(row=1, column=1, padx=(8, 10), pady=(4, 8))
-        color_label.grid_configure(row=1, column=2, pady=(4, 8), padx=(0, 0))
-        color_picker.grid_configure(row=1, column=3, sticky=tk.W, padx=(8, 12), pady=(4, 8))
-        saved_tag_label.grid_configure(row=2, column=2, sticky=tk.NW, pady=(0, 8), padx=(0, 0))
-        tag_list_frame.grid_configure(row=2, column=3, sticky=tk.EW, padx=(8, 12), pady=(0, 8))
-        record_button.grid_configure(
+        controls.columnconfigure(4, minsize=166)
+        label.grid_configure(row=0, column=0, pady=(14, 5), padx=(18, 0))
+        name_entry.grid_configure(row=0, column=1, columnspan=1, padx=(12, 18), pady=(14, 5))
+        tag_label.grid_configure(row=0, column=2, pady=(14, 5), padx=(0, 0))
+        tag_entry.grid_configure(row=0, column=3, columnspan=1, padx=(12, 18), pady=(14, 5))
+        note_label.grid_configure(row=1, column=0, pady=(5, 5), padx=(18, 0))
+        note_entry.grid_configure(row=1, column=1, columnspan=1, padx=(12, 18), pady=(5, 5))
+        color_label.grid_configure(row=1, column=2, pady=(5, 5), padx=(0, 0))
+        color_picker.grid_configure(row=1, column=3, sticky=tk.W, padx=(12, 18), pady=(5, 5))
+        saved_tag_label.grid_configure(row=2, column=0, sticky=tk.NW, pady=(5, 14), padx=(18, 0))
+        tag_list_frame.grid_configure(row=2, column=1, columnspan=3, sticky=tk.EW, padx=(12, 18), pady=(5, 14))
+        reset_button.grid_configure(
             row=0,
             column=4,
             columnspan=1,
-            rowspan=3,
+            rowspan=1,
             sticky=tk.NSEW,
-            padx=(0, 12),
-            pady=8,
+            padx=(0, 14),
+            pady=(14, 5),
+        )
+        record_button.grid_configure(
+            row=1,
+            column=4,
+            columnspan=1,
+            rowspan=2,
+            sticky=tk.NSEW,
+            padx=(0, 14),
+            pady=(5, 14),
         )
 
     def update_controls_layout(event=None) -> None:
@@ -510,11 +535,19 @@ def build_desktop(
     controls.bind("<Configure>", update_controls_layout)
     root.after_idle(update_controls_layout)
 
-    # 2. Status Row (displays the last recorded time)
-    status_frame = tk.Frame(outer, bg=BACKGROUND)
-    status_frame.pack(fill=tk.X, padx=18, pady=(2, 2))
+    content = tk.Frame(outer, bg=BACKGROUND)
+    content.grid(row=1, column=0, sticky=tk.NSEW)
+    content.columnconfigure(0, weight=1)
+    content.columnconfigure(1, minsize=176)
+    content.rowconfigure(0, weight=1)
+
+    main_panel = tk.Frame(content, bg=BACKGROUND)
+    main_panel.grid(row=0, column=0, sticky=tk.NSEW, padx=(0, 10))
+    main_panel.columnconfigure(0, weight=1)
+    main_panel.rowconfigure(2, weight=1)
+
     status = tk.Label(
-        status_frame,
+        main_panel,
         textvariable=status_var,
         bg=BACKGROUND,
         fg=MUTED_TEXT,
@@ -522,19 +555,15 @@ def build_desktop(
         anchor=tk.W,
         justify=tk.LEFT,
     )
-    status.pack(side=tk.LEFT, fill=tk.X, expand=True)
+    status.grid(row=0, column=0, sticky=tk.EW, padx=4, pady=(0, 8))
 
     def update_status_wrap(event: tk.Event) -> None:
         status.configure(wraplength=max(240, event.width - 4))
 
-    status_frame.bind("<Configure>", update_status_wrap)
+    main_panel.bind("<Configure>", update_status_wrap)
 
-    # 3. Expanded History Panel (Table ledger and operations)
-    history_panel = tk.Frame(outer, bg=BACKGROUND)
-    history_panel.pack(fill=tk.BOTH, expand=True, padx=12, pady=(4, 8))
-
-    date_nav = tk.Frame(history_panel, bg=BACKGROUND)
-    date_nav.pack(fill=tk.X, pady=(0, 6))
+    date_nav = tk.Frame(main_panel, bg=BACKGROUND)
+    date_nav.grid(row=1, column=0, sticky=tk.EW, pady=(0, 10))
 
     prev_day_button = BrutalistButton(
         date_nav,
@@ -571,14 +600,14 @@ def build_desktop(
     def toggle_history_view() -> None:
         if view_mode["current"] == "table":
             view_mode["current"] = "chart"
-            table_shadow.pack_forget()
-            stats_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 0), before=actions_frame)
+            table_frame.grid_forget()
+            stats_frame.grid(row=2, column=0, sticky=tk.NSEW)
             view_button.configure(text="表格")
             return
 
         view_mode["current"] = "table"
-        stats_frame.pack_forget()
-        table_shadow.pack(fill=tk.BOTH, expand=True, before=actions_frame)
+        stats_frame.grid_forget()
+        table_frame.grid(row=2, column=0, sticky=tk.NSEW)
         view_button.configure(text="饼图")
 
     date_label = tk.Label(
@@ -601,17 +630,14 @@ def build_desktop(
     )
     view_button.pack(side=tk.RIGHT)
 
-    table_shadow = tk.Frame(history_panel, bg=BACKGROUND)
-    table_shadow.pack(fill=tk.BOTH, expand=True)
-
     table_frame = tk.Frame(
-        table_shadow,
+        main_panel,
         bg=PANEL,
-        highlightbackground="#D1D5DB",
+        highlightbackground="#E2E8F0",
         highlightthickness=1,
         bd=0,
     )
-    table_frame.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
+    table_frame.grid(row=2, column=0, sticky=tk.NSEW)
     table_frame.columnconfigure(0, weight=1)
     table_frame.rowconfigure(0, weight=1)
 
@@ -628,12 +654,12 @@ def build_desktop(
     tree.heading("end", text="结束时间")
     tree.heading("duration", text="时长")
     tree.heading("note", text="备注")
-    tree.column("name", width=190, minwidth=120)
-    tree.column("tag", width=110, minwidth=80, anchor=tk.CENTER)
+    tree.column("name", width=176, minwidth=120)
+    tree.column("tag", width=112, minwidth=76, anchor=tk.CENTER)
     tree.column("start", width=74, minwidth=64, anchor=tk.CENTER)
     tree.column("end", width=74, minwidth=64, anchor=tk.CENTER)
     tree.column("duration", width=74, minwidth=64, anchor=tk.CENTER)
-    tree.column("note", width=312, minwidth=150)
+    tree.column("note", width=220, minwidth=140)
     tree.grid(row=0, column=0, sticky=tk.NSEW)
 
     def edit_double_clicked_row(event: tk.Event) -> str:
@@ -650,9 +676,9 @@ def build_desktop(
     tree.configure(yscrollcommand=scrollbar.set)
 
     stats_frame = tk.Frame(
-        history_panel,
+        main_panel,
         bg=PANEL,
-        highlightbackground="#D1D5DB",
+        highlightbackground="#E2E8F0",
         highlightthickness=1,
         bd=0,
     )
@@ -672,9 +698,33 @@ def build_desktop(
     stats_list_frame = tk.Frame(stats_frame, bg=PANEL)
     stats_list_frame.grid(row=0, column=1, sticky=tk.NSEW, padx=(0, 24), pady=20)
 
+    sidebar = tk.Frame(content, bg=BACKGROUND, width=176)
+    sidebar.grid(row=0, column=1, sticky=tk.NSEW)
+    sidebar.grid_propagate(False)
+    sidebar.columnconfigure(0, weight=1)
+
+    overview_frame = tk.Frame(
+        sidebar,
+        bg=PANEL,
+        highlightbackground="#E2E8F0",
+        highlightthickness=1,
+        bd=0,
+    )
+    overview_frame.grid(row=0, column=0, sticky=tk.EW)
+    tk.Label(
+        overview_frame,
+        text="今日概览",
+        bg=PANEL,
+        fg=TEXT,
+        font=(FONT_FAMILY, 10, "bold"),
+    ).pack(anchor=tk.W, padx=10, pady=(10, 8))
+
+    stats_list_frame = tk.Frame(overview_frame, bg=PANEL)
+    stats_list_frame.pack(fill=tk.X, padx=10, pady=(0, 10))
+
     # Actions row inside history panel
-    actions_frame = tk.Frame(history_panel, bg=BACKGROUND)
-    actions_frame.pack(fill=tk.X, pady=(8, 0))
+    actions_frame = tk.Frame(main_panel, bg=BACKGROUND)
+    actions_frame.grid(row=3, column=0, sticky=tk.EW, pady=(10, 0))
     
     delete_button = BrutalistButton(
         actions_frame,
@@ -684,15 +734,6 @@ def build_desktop(
         fg="#FFFFFF",
     )
     delete_button.pack(side=tk.LEFT)
-    
-    reset_button = BrutalistButton(
-        actions_frame,
-        text="重新设置起点",
-        command=actions.reset,
-        bg=ACCENT_SOFT,
-        fg=ACCENT,
-    )
-    reset_button.pack(side=tk.LEFT, padx=8)
     
     export_button = BrutalistButton(
         actions_frame,
@@ -713,7 +754,7 @@ def build_desktop(
         date_label=date_label,
         stats_canvas=stats_canvas,
         stats_list_frame=stats_list_frame,
-        action_buttons=(record_button, delete_button, reset_button, export_button),
+        action_buttons=(record_button, reset_button, delete_button, export_button),
     )
 
 

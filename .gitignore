@@ -3,3 +3,4 @@ time_records.db
 
 
 time_recorder.log
+__pycache__/

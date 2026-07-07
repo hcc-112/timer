@@ -25,6 +25,8 @@ LOGGER = logging.getLogger("time_recorder")
 HIDDEN_TAGS_KEY = "hidden_tags"
 UNTAGGED_LABEL = "未标记"
 UNTAGGED_COLOR = "#E5E7EB"
+RESET_MARKER_NAME = ""
+RESET_MARKER_NOTE = ""
 SEPARATOR_PREFIX = "separator:"
 TIME_BUCKETS = (
     ("morning", "上午 00:00-12:00", 0, 12),
@@ -257,6 +259,53 @@ class TimeRecordStore:
             note=clean_note,
         )
 
+    def record_reset_start(
+        self,
+        clicked_at: Optional[datetime] = None,
+    ) -> TimeRecord:
+        """Insert a marker interval and make its end the next interval start."""
+        current_click = clicked_at or datetime.now().astimezone()
+        previous_click = self.get_previous_click() or current_click
+        duration_seconds = max(0.0, (current_click - previous_click).total_seconds())
+        marker_color = UNTAGGED_COLOR
+        with self.connection:
+            cursor = self.connection.execute(
+                """
+                INSERT INTO time_records(
+                    name, start_time, end_time, duration_seconds,
+                    tag_name, tag_color, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    RESET_MARKER_NAME,
+                    previous_click.isoformat(),
+                    current_click.isoformat(),
+                    duration_seconds,
+                    "",
+                    marker_color,
+                    RESET_MARKER_NOTE,
+                    datetime.now().astimezone().isoformat(),
+                ),
+            )
+            self.connection.execute(
+                """
+                INSERT INTO app_state(key, value) VALUES('previous_click', ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (current_click.isoformat(),),
+            )
+
+        return TimeRecord(
+            record_id=int(cursor.lastrowid),
+            name=RESET_MARKER_NAME,
+            start_time=previous_click,
+            end_time=current_click,
+            duration_seconds=duration_seconds,
+            tag_name="",
+            tag_color=marker_color,
+            note=RESET_MARKER_NOTE,
+        )
+
     def list_records(self) -> List[TimeRecord]:
         rows = self.connection.execute(
             """
@@ -282,15 +331,17 @@ class TimeRecordStore:
 
     @staticmethod
     def _record_from_row(row: Sequence[object]) -> TimeRecord:
+        name = str(row[1])
+        note = str(row[7])
         return TimeRecord(
             record_id=int(row[0]),
-            name=str(row[1]),
+            name=name,
             start_time=datetime.fromisoformat(str(row[2])),
             end_time=datetime.fromisoformat(str(row[3])),
             duration_seconds=float(row[4]),
             tag_name=str(row[5]),
             tag_color=str(row[6]),
-            note=str(row[7]),
+            note=note,
         )
 
     def update_record(
@@ -312,6 +363,11 @@ class TimeRecordStore:
         clean_tag_name = tag_name.strip()
         clean_tag_color = tag_color.strip() or "#DBEAFE"
         clean_note = note.strip()
+        existing_record = self.get_record(record_id)
+        is_marker = (
+            is_reset_marker(existing_record)
+            or is_reset_marker_values(clean_name, clean_note)
+        )
         duration_seconds = (end_time - start_time).total_seconds()
         with self.connection:
             cursor = self.connection.execute(
@@ -387,6 +443,18 @@ def format_table_tag(record: TimeRecord) -> str:
     return record.tag_name
 
 
+def is_reset_marker_values(name: str, note: str) -> bool:
+    return name.strip() == RESET_MARKER_NAME or note.strip() == RESET_MARKER_NOTE
+
+
+def is_reset_marker(record: Optional[TimeRecord]) -> bool:
+    return bool(record and is_reset_marker_values(record.name, record.note))
+
+
+def effective_duration_seconds(record: TimeRecord) -> float:
+    return 0.0 if is_reset_marker(record) else record.duration_seconds
+
+
 def parse_edited_datetime(value: str, original: datetime) -> datetime:
     """Parse a displayed local time while preserving its original timezone."""
     clean_value = value.strip()
@@ -425,11 +493,14 @@ def summarize_records_by_tag(records: Sequence[TimeRecord]) -> List[TagSummary]:
     totals: dict[str, float] = {}
     colors: dict[str, str] = {}
     for record in records:
+        duration_seconds = effective_duration_seconds(record)
+        if duration_seconds <= 0:
+            continue
         label = record.tag_name.strip() or UNTAGGED_LABEL
         color = record.tag_color.strip() or UNTAGGED_COLOR
         if label == UNTAGGED_LABEL:
             color = UNTAGGED_COLOR
-        totals[label] = totals.get(label, 0.0) + record.duration_seconds
+        totals[label] = totals.get(label, 0.0) + duration_seconds
         colors.setdefault(label, color)
     return [
         TagSummary(label, colors[label], duration)
@@ -566,8 +637,14 @@ class TimeRecorderApp:
             return
         for index, tag_name in enumerate(tag_names):
             color = self.tag_colors.get(tag_name, "#DBEAFE")
-            item = tk.Frame(self.tag_list_frame, bg=color, bd=0, highlightthickness=1)
-            item.grid(row=index // 4, column=index % 4, sticky=tk.W, padx=(0, 6), pady=(0, 4))
+            item = tk.Frame(
+                self.tag_list_frame,
+                bg=color,
+                bd=0,
+                highlightbackground="#E2E8F0",
+                highlightthickness=1,
+            )
+            item.grid(row=index // 5, column=index % 5, sticky=tk.W, padx=(0, 8), pady=(0, 6))
             tk.Button(
                 item,
                 text=tag_name,
@@ -576,7 +653,7 @@ class TimeRecorderApp:
                 activebackground=color,
                 fg="#111827",
                 bd=0,
-                padx=5,
+                padx=8,
                 pady=2,
                 cursor="hand2",
                 font=("Microsoft YaHei", 9),
@@ -719,8 +796,12 @@ class TimeRecorderApp:
                 self.tag_cell_labels[item_id] = label
 
             x, y, width, height = bbox
+            chip_width = min(max(44, len(tag_text) * 10 + 22), max(44, width - 20))
+            chip_x = x + max(8, (width - chip_width) // 2)
+            chip_height = max(20, height - 10)
+            chip_y = y + max(4, (height - chip_height) // 2)
             label.configure(text=tag_text, bg=tag_color or "#DBEAFE")
-            label.place(x=x, y=y, width=width, height=height)
+            label.place(x=chip_x, y=chip_y, width=chip_width, height=chip_height)
             label.lift()
 
     def _select_tag_cell_row(self, item_id: str) -> str:
@@ -744,19 +825,22 @@ class TimeRecorderApp:
         separator_tag = "time_separator"
         self.tree.tag_configure(
             separator_tag,
-            background="#F3F4F6",
-            foreground="#4B5563",
+            background="#F8FAFC",
+            foreground="#334155",
         )
         self.tree.insert(
             "",
             tk.END,
             iid="{}{}".format(SEPARATOR_PREFIX, bucket_id),
-            values=(label, "", "", "", "", ""),
+            values=("⌄  {}".format(label), "", "", "", "", ""),
             tags=(separator_tag,),
         )
 
     def _insert_record_row(self, record: TimeRecord) -> None:
         item_id = str(record.record_id)
+        row_tag = "record_even" if len(self.tag_cell_data) % 2 else "record_odd"
+        self.tree.tag_configure("record_odd", background="#FFFFFF")
+        self.tree.tag_configure("record_even", background="#F8FAFC")
         self.tag_cell_data[item_id] = (
             format_table_tag(record),
             record.tag_color.strip() or "#DBEAFE",
@@ -773,14 +857,71 @@ class TimeRecorderApp:
                 format_table_duration(record.duration_seconds),
                 record.note,
             ),
+            tags=(row_tag,),
         )
 
-    def _render_tag_summary(self, summaries: Sequence[TagSummary]) -> None:
+    def _render_tag_summary(
+        self,
+        day_records: Sequence[TimeRecord],
+        summaries: Sequence[TagSummary],
+    ) -> None:
         self.stats_canvas.delete("all")
         for child in self.stats_list_frame.winfo_children():
             child.destroy()
 
         total_seconds = sum(summary.duration_seconds for summary in summaries)
+
+        def add_stat_row(label: str, value: str, muted: bool = False) -> None:
+            row = tk.Frame(self.stats_list_frame, bg=self.stats_list_frame.cget("bg"))
+            row.pack(fill=tk.X, pady=(0, 5))
+            tk.Label(
+                row,
+                text=label,
+                bg=row.cget("bg"),
+                fg="#64748B" if muted else "#475569",
+                font=("Microsoft YaHei", 9),
+            ).pack(side=tk.LEFT)
+            tk.Label(
+                row,
+                text=value,
+                bg=row.cget("bg"),
+                fg="#111827",
+                font=("Microsoft YaHei", 9),
+            ).pack(side=tk.RIGHT)
+
+        add_stat_row("记录条数", str(len(day_records)))
+        add_stat_row("总时长", format_table_duration(total_seconds))
+        bucket_totals = {bucket_id: 0.0 for bucket_id, _label, _start, _end in TIME_BUCKETS}
+        for record in day_records:
+            bucket_totals[record_time_bucket(record)] += effective_duration_seconds(record)
+        bucket_labels = {
+            "morning": "上午时长",
+            "afternoon": "下午时长",
+            "evening": "晚上时长",
+        }
+        for bucket_id, _label, _start, _end in TIME_BUCKETS:
+            add_stat_row(bucket_labels[bucket_id], format_table_duration(bucket_totals[bucket_id]))
+
+        first_record = min(day_records, key=lambda item: item.start_time, default=None)
+        last_record = max(day_records, key=lambda item: item.end_time, default=None)
+        tk.Frame(self.stats_list_frame, bg=self.stats_list_frame.cget("bg"), height=8).pack(fill=tk.X)
+        add_stat_row(
+            "起点时间",
+            format_display_datetime(first_record.start_time) if first_record else "--",
+        )
+        add_stat_row(
+            "最后记录",
+            format_display_datetime(last_record.end_time) if last_record else "--",
+        )
+
+        tk.Label(
+            self.stats_list_frame,
+            text="标签时长分布",
+            bg=self.stats_list_frame.cget("bg"),
+            fg="#111827",
+            font=("Microsoft YaHei", 10, "bold"),
+        ).pack(anchor=tk.W, pady=(10, 8))
+
         if total_seconds <= 0:
             self.stats_canvas.create_oval(34, 18, 178, 162, outline="#D1D5DB", width=2)
             self.stats_canvas.create_text(
@@ -795,7 +936,7 @@ class TimeRecorderApp:
                 text="当日暂无记录",
                 bg=self.stats_list_frame.cget("bg"),
                 fg="#6B7280",
-                font=("Microsoft YaHei", 10),
+                font=("Microsoft YaHei", 9),
             ).pack(anchor=tk.W)
             return
 
@@ -815,31 +956,34 @@ class TimeRecorderApp:
             )
             start_angle += extent
 
-        for row_index, summary in enumerate(summaries):
+        for summary in summaries:
             row = tk.Frame(self.stats_list_frame, bg=self.stats_list_frame.cget("bg"))
-            row.grid(row=row_index, column=0, sticky=tk.EW, pady=(0, 3))
+            row.pack(fill=tk.X, pady=(0, 5))
             swatch = tk.Frame(
                 row,
                 bg=summary.color,
-                width=14,
-                height=14,
+                width=8,
+                height=8,
                 highlightthickness=1,
                 highlightbackground="#D1D5DB",
             )
-            swatch.pack(side=tk.LEFT, padx=(0, 6))
+            swatch.pack(side=tk.LEFT, padx=(0, 6), pady=4)
             swatch.pack_propagate(False)
             percent = summary.duration_seconds / total_seconds * 100.0
             tk.Label(
                 row,
-                text="{}  {}  {:.1f}%".format(
-                    summary.label,
-                    format_duration(summary.duration_seconds),
-                    percent,
-                ),
+                text=summary.label,
                 bg=row.cget("bg"),
-                fg="#111827",
-                font=("Microsoft YaHei", 10),
+                fg="#334155",
+                font=("Microsoft YaHei", 9),
             ).pack(side=tk.LEFT)
+            tk.Label(
+                row,
+                text="{}   {:.1f}%".format(format_table_duration(summary.duration_seconds), percent),
+                bg=row.cget("bg"),
+                fg="#334155",
+                font=("Microsoft YaHei", 9),
+            ).pack(side=tk.RIGHT)
 
     def record_current_time(self) -> None:
         self._run_action("记录当前时间", self._record_current_time)
@@ -892,7 +1036,7 @@ class TimeRecorderApp:
                 self._insert_separator_row(bucket_id, label)
                 for record in records_by_bucket[bucket_id]:
                     self._insert_record_row(record)
-        self._render_tag_summary(summarize_records_by_tag(day_records))
+        self._render_tag_summary(day_records, summarize_records_by_tag(day_records))
         self._schedule_tag_cell_refresh()
 
     def edit_record(self, record_id: str) -> None:
@@ -984,14 +1128,15 @@ class TimeRecorderApp:
         self._run_action("重新设置起点", self._reset_start)
 
     def _reset_start(self) -> None:
-        if not messagebox.askyesno(
-            APP_TITLE,
-            "清除当前起点吗？已有时间段不会被删除。",
-            parent=self.root,
-        ):
-            return
-        self.store.clear_previous_click()
-        self._refresh_status()
+        clicked_at = datetime.now().astimezone()
+        record = self.store.record_reset_start(clicked_at)
+        self.current_date = record_display_date(record)
+        self._refresh_records()
+        self.status_var.set(
+            "起点已重新设置为 {}，并生成了一条不计入概览统计的标记记录。".format(
+                format_display_datetime(clicked_at)
+            )
+        )
 
     def export_csv(self) -> None:
         self._run_action("导出 CSV", self._export_csv)
