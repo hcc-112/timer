@@ -42,8 +42,8 @@ class DatePageLogicTests(unittest.TestCase):
 
         self.assertEqual(format_table_time(value), "09:05")
 
-    def test_table_duration_omits_seconds(self) -> None:
-        self.assertEqual(format_table_duration(3725), "01:02")
+    def test_table_duration_uses_hour_minute_text(self) -> None:
+        self.assertEqual(format_table_duration(3725), "1h 02min")
 
     def test_table_tag_omits_color_marker(self) -> None:
         record = make_record(

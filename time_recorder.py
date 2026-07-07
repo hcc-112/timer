@@ -82,6 +82,20 @@ class TagSummary:
     duration_seconds: float
 
 
+CHART_CENTER_X = 270
+CHART_CENTER_Y = 130
+CHART_OUTER_BOX = (180, 40, 360, 220)
+CHART_INNER_BOX = (228, 88, 312, 172)
+CHART_LABEL_RADIUS = 76
+CHART_CALLOUT_RADIUS = 102
+CHART_CALLOUT_MIN_Y = 24
+CHART_CALLOUT_MAX_Y = 236
+CHART_CALLOUT_GAP = 34
+CHART_TOP_LABEL_Y = 18
+CHART_BOTTOM_LABEL_Y = 224
+CHART_HORIZONTAL_CALLOUT_GAP = 64
+
+
 class TimeRecordStore:
     """Persist time records and the most recent click in SQLite."""
 
@@ -428,17 +442,14 @@ def format_table_time(value: datetime) -> str:
 
 
 def format_duration(total_seconds: float) -> str:
-    seconds = max(0, int(round(total_seconds)))
-    hours, remainder = divmod(seconds, 3600)
-    minutes, seconds = divmod(remainder, 60)
-    return "{:02d}:{:02d}:{:02d}".format(hours, minutes, seconds)
+    return format_table_duration(total_seconds)
 
 
 def format_table_duration(total_seconds: float) -> str:
     seconds = max(0, int(round(total_seconds)))
     hours, remainder = divmod(seconds, 3600)
     minutes = remainder // 60
-    return "{:02d}:{:02d}".format(hours, minutes)
+    return "{}h {:02d}min".format(hours, minutes)
 
 
 def format_table_tag(record: TimeRecord) -> str:
@@ -982,66 +993,241 @@ class TimeRecorderApp:
         ).pack(anchor=tk.W, pady=(10, 8))
 
         if chart_total_seconds <= 0:
-            self.stats_canvas.create_oval(34, 18, 178, 162, outline="#D1D5DB", width=2)
+            self.stats_canvas.create_oval(*CHART_OUTER_BOX, outline="#D1D5DB", width=2)
             self.stats_canvas.create_text(
-                106,
-                90,
+                CHART_CENTER_X,
+                CHART_CENTER_Y,
                 text="暂无",
                 fill="#6B7280",
                 font=("Microsoft YaHei", 11),
             )
             if not summaries:
                 render_tag_rows(self.overview_stats_frame, include_title=False)
-                render_tag_rows(self.chart_tag_list_frame, include_title=True)
                 return
 
         start_angle = 90.0
         if chart_total_seconds > 0:
+            callouts: List[Tuple[float, float, str, str]] = []
+
+            def arrange_callouts(
+                items: Sequence[Tuple[float, float, str, str]],
+            ) -> List[Tuple[float, float, str, str, float]]:
+                arranged = sorted(
+                    (
+                        (
+                            angle,
+                            percent,
+                            label,
+                            color,
+                            max(
+                                CHART_CALLOUT_MIN_Y,
+                                min(CHART_CENTER_Y - math.sin(angle) * CHART_CALLOUT_RADIUS, CHART_CALLOUT_MAX_Y),
+                            ),
+                        )
+                        for angle, percent, label, color in items
+                    ),
+                    key=lambda item: item[4],
+                )
+                for index in range(1, len(arranged)):
+                    previous_y = arranged[index - 1][4]
+                    if arranged[index][4] - previous_y < CHART_CALLOUT_GAP:
+                        angle, percent, label, color, _y = arranged[index]
+                        arranged[index] = (angle, percent, label, color, previous_y + CHART_CALLOUT_GAP)
+                overflow = arranged[-1][4] - CHART_CALLOUT_MAX_Y if arranged else 0
+                if overflow > 0:
+                    arranged = [
+                        (angle, percent, label, color, y - overflow)
+                        for angle, percent, label, color, y in arranged
+                    ]
+                return arranged
+
+            def arrange_horizontal_callouts(
+                items: Sequence[Tuple[float, float, str, str]],
+            ) -> List[Tuple[float, float, str, str, float]]:
+                arranged = sorted(
+                    (
+                        (
+                            angle,
+                            percent,
+                            label,
+                            color,
+                            max(100, min(CHART_CENTER_X + math.cos(angle) * CHART_CALLOUT_RADIUS, 440)),
+                        )
+                        for angle, percent, label, color in items
+                    ),
+                    key=lambda item: item[4],
+                )
+                for index in range(1, len(arranged)):
+                    previous_x = arranged[index - 1][4]
+                    if arranged[index][4] - previous_x < CHART_HORIZONTAL_CALLOUT_GAP:
+                        angle, percent, label, color, _x = arranged[index]
+                        arranged[index] = (angle, percent, label, color, previous_x + CHART_HORIZONTAL_CALLOUT_GAP)
+                overflow = arranged[-1][4] - 440 if arranged else 0
+                if overflow > 0:
+                    arranged = [
+                        (angle, percent, label, color, x - overflow)
+                        for angle, percent, label, color, x in arranged
+                    ]
+                return arranged
+
             for summary in summaries:
                 if summary.duration_seconds <= 0:
                     continue
                 extent = 360.0 * summary.duration_seconds / chart_total_seconds
                 self.stats_canvas.create_arc(
-                    24,
-                    8,
-                    188,
-                    172,
+                    *CHART_OUTER_BOX,
                     start=start_angle,
                     extent=extent,
                     fill=summary.color,
                     outline="#FFFFFF",
                     width=2,
                 )
-                if extent >= 10.0:
-                    label_angle = math.radians(start_angle + extent / 2.0)
-                    label_x = 106 + math.cos(label_angle) * 56
-                    label_y = 90 - math.sin(label_angle) * 56
-                    self.stats_canvas.create_text(
-                        label_x,
-                        label_y,
-                        text=summary.label,
-                        fill="#111827",
-                        font=("Microsoft YaHei", 8, "bold"),
-                    )
+                label_angle = math.radians(start_angle + extent / 2.0)
+                percent = summary.duration_seconds / chart_total_seconds * 100.0
+                callouts.append((label_angle, percent, summary.label, summary.color))
                 start_angle += extent
-            self.stats_canvas.create_oval(74, 58, 138, 122, fill=PANEL, outline="#FFFFFF", width=2)
+            top_callouts = [item for item in callouts if math.sin(item[0]) > 0.62]
+            bottom_callouts = [item for item in callouts if math.sin(item[0]) < -0.62]
+            side_callouts = [item for item in callouts if -0.62 <= math.sin(item[0]) <= 0.62]
+            left_callouts = [item for item in side_callouts if math.cos(item[0]) < 0]
+            right_callouts = [item for item in side_callouts if math.cos(item[0]) >= 0]
+            for label_angle, percent, label, color, text_y in arrange_callouts(left_callouts) + arrange_callouts(right_callouts):
+                edge_x = CHART_CENTER_X + math.cos(label_angle) * CHART_LABEL_RADIUS
+                edge_y = CHART_CENTER_Y - math.sin(label_angle) * CHART_LABEL_RADIUS
+                outer_x = CHART_CENTER_X + math.cos(label_angle) * CHART_CALLOUT_RADIUS
+                outer_y = CHART_CENTER_Y - math.sin(label_angle) * CHART_CALLOUT_RADIUS
+                text_on_right = math.cos(label_angle) >= 0
+                text_x = 390 if text_on_right else 150
+                bend_x = text_x - 14 if text_on_right else text_x + 14
+                anchor = tk.W if text_on_right else tk.E
+                self.stats_canvas.create_line(
+                    edge_x,
+                    edge_y,
+                    outer_x,
+                    outer_y,
+                    bend_x,
+                    text_y,
+                    text_x,
+                    text_y,
+                    fill="#94A3B8",
+                    width=1,
+                )
+                self.stats_canvas.create_text(
+                    text_x,
+                    text_y,
+                    text="{}\n{}  {:.1f}%".format(
+                        label,
+                        format_table_duration(percent / 100.0 * chart_total_seconds),
+                        percent,
+                    ),
+                    fill="#334155",
+                    font=("Microsoft YaHei", 8),
+                    anchor=anchor,
+                    justify=tk.LEFT if text_on_right else tk.RIGHT,
+                    width=104,
+                )
+                self.stats_canvas.create_oval(
+                    outer_x - 2,
+                    outer_y - 2,
+                    outer_x + 2,
+                    outer_y + 2,
+                    fill=color,
+                    outline="#FFFFFF",
+                    width=1,
+                )
+            for label_angle, percent, label, color, text_x in arrange_horizontal_callouts(top_callouts):
+                edge_x = CHART_CENTER_X + math.cos(label_angle) * CHART_LABEL_RADIUS
+                edge_y = CHART_CENTER_Y - math.sin(label_angle) * CHART_LABEL_RADIUS
+                outer_x = CHART_CENTER_X + math.cos(label_angle) * CHART_CALLOUT_RADIUS
+                outer_y = CHART_CENTER_Y - math.sin(label_angle) * CHART_CALLOUT_RADIUS
+                self.stats_canvas.create_line(
+                    edge_x,
+                    edge_y,
+                    outer_x,
+                    outer_y,
+                    text_x,
+                    CHART_TOP_LABEL_Y + 18,
+                    fill="#94A3B8",
+                    width=1,
+                )
+                self.stats_canvas.create_text(
+                    text_x,
+                    CHART_TOP_LABEL_Y,
+                    text="{}\n{}  {:.1f}%".format(
+                        label,
+                        format_table_duration(percent / 100.0 * chart_total_seconds),
+                        percent,
+                    ),
+                    fill="#334155",
+                    font=("Microsoft YaHei", 8),
+                    anchor=tk.N,
+                    justify=tk.CENTER,
+                    width=78,
+                )
+                self.stats_canvas.create_oval(
+                    outer_x - 2,
+                    outer_y - 2,
+                    outer_x + 2,
+                    outer_y + 2,
+                    fill=color,
+                    outline="#FFFFFF",
+                    width=1,
+                )
+            for label_angle, percent, label, color, text_x in arrange_horizontal_callouts(bottom_callouts):
+                edge_x = CHART_CENTER_X + math.cos(label_angle) * CHART_LABEL_RADIUS
+                edge_y = CHART_CENTER_Y - math.sin(label_angle) * CHART_LABEL_RADIUS
+                outer_x = CHART_CENTER_X + math.cos(label_angle) * CHART_CALLOUT_RADIUS
+                outer_y = CHART_CENTER_Y - math.sin(label_angle) * CHART_CALLOUT_RADIUS
+                self.stats_canvas.create_line(
+                    edge_x,
+                    edge_y,
+                    outer_x,
+                    outer_y,
+                    text_x,
+                    CHART_BOTTOM_LABEL_Y - 18,
+                    fill="#94A3B8",
+                    width=1,
+                )
+                self.stats_canvas.create_text(
+                    text_x,
+                    CHART_BOTTOM_LABEL_Y,
+                    text="{}\n{}  {:.1f}%".format(
+                        label,
+                        format_table_duration(percent / 100.0 * chart_total_seconds),
+                        percent,
+                    ),
+                    fill="#334155",
+                    font=("Microsoft YaHei", 8),
+                    anchor=tk.S,
+                    justify=tk.CENTER,
+                    width=78,
+                )
+                self.stats_canvas.create_oval(
+                    outer_x - 2,
+                    outer_y - 2,
+                    outer_x + 2,
+                    outer_y + 2,
+                    fill=color,
+                    outline="#FFFFFF",
+                    width=1,
+                )
+            self.stats_canvas.create_oval(*CHART_INNER_BOX, fill=PANEL, outline="#FFFFFF", width=2)
             self.stats_canvas.create_text(
-                106,
-                82,
+                CHART_CENTER_X,
+                CHART_CENTER_Y - 11,
                 text="总时长",
                 fill="#64748B",
                 font=("Microsoft YaHei", 8),
             )
             self.stats_canvas.create_text(
-                106,
-                100,
+                CHART_CENTER_X,
+                CHART_CENTER_Y + 9,
                 text=format_table_duration(chart_total_seconds),
                 fill="#111827",
                 font=("Microsoft YaHei", 10, "bold"),
             )
 
         render_tag_rows(self.overview_stats_frame, include_title=False)
-        render_tag_rows(self.chart_tag_list_frame, include_title=True)
 
     def record_current_time(self) -> None:
         self._run_action("记录当前时间", self._record_current_time)

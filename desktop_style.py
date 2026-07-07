@@ -580,7 +580,7 @@ def build_desktop(
     )
     next_day_button.pack(side=tk.LEFT)
 
-    view_mode = {"current": "chart"}
+    view_mode = {"current": "table"}
 
     def toggle_history_view() -> None:
         if view_mode["current"] == "table":
@@ -607,7 +607,7 @@ def build_desktop(
 
     view_button = BrutalistButton(
         date_nav,
-        text="表格",
+        text="饼图",
         command=toggle_history_view,
         bg=PANEL,
         fg=ACCENT,
@@ -622,6 +622,7 @@ def build_desktop(
         highlightthickness=1,
         bd=0,
     )
+    table_frame.grid(row=2, column=0, sticky=tk.NSEW)
     table_frame.columnconfigure(0, weight=1)
     table_frame.rowconfigure(0, weight=1)
 
@@ -666,22 +667,20 @@ def build_desktop(
         highlightthickness=1,
         bd=0,
     )
-    stats_frame.grid(row=2, column=0, sticky=tk.NSEW)
-    stats_frame.columnconfigure(1, weight=1)
+    stats_frame.columnconfigure(0, weight=1)
     stats_frame.rowconfigure(0, weight=1)
 
     stats_canvas = tk.Canvas(
         stats_frame,
-        width=220,
-        height=180,
+        width=540,
+        height=260,
         bg=PANEL,
         highlightthickness=0,
         bd=0,
     )
-    stats_canvas.grid(row=0, column=0, sticky=tk.NSEW, padx=(24, 16), pady=20)
+    stats_canvas.grid(row=0, column=0, sticky=tk.NSEW, padx=24, pady=20)
 
     chart_tag_list_frame = tk.Frame(stats_frame, bg=PANEL)
-    chart_tag_list_frame.grid(row=0, column=1, sticky=tk.NSEW, padx=(0, 24), pady=20)
 
     sidebar = tk.Frame(content, bg=BACKGROUND, width=176)
     sidebar.grid(row=0, column=1, sticky=tk.NSEW)
