@@ -10,6 +10,7 @@ from time_recorder import (
     format_table_duration,
     format_table_tag,
     format_table_time,
+    parse_edited_datetime,
     record_time_bucket,
     records_for_date,
     summarize_records_by_tag,
@@ -41,6 +42,13 @@ class DatePageLogicTests(unittest.TestCase):
         value = datetime(2026, 7, 6, 9, 5, 3, tzinfo=timezone.utc)
 
         self.assertEqual(format_table_time(value), "09:05")
+
+    def test_parse_edited_datetime_accepts_table_time(self) -> None:
+        original = datetime(2026, 7, 6, 10, 5, 42, tzinfo=timezone.utc)
+
+        parsed = parse_edited_datetime("09:30", original)
+
+        self.assertEqual(parsed, datetime(2026, 7, 6, 9, 30, tzinfo=timezone.utc))
 
     def test_table_duration_uses_hour_minute_text(self) -> None:
         self.assertEqual(format_table_duration(3725), "1h 02min")

@@ -43,7 +43,7 @@ class DesktopActions:
     """Callbacks supplied by the application controller."""
 
     record: Callable[[], None]
-    edit: Callable[[str], None]
+    edit: Callable[[str, str], None]
     delete: Callable[[], None]
     reset: Callable[[], None]
     export: Callable[[], None]
@@ -649,9 +649,13 @@ def build_desktop(
 
     def edit_double_clicked_row(event: tk.Event) -> str:
         item_id = tree.identify_row(event.y)
+        column_id = tree.identify_column(event.x)
         if item_id:
-            tree.selection_set(item_id)
-            actions.edit(item_id)
+            try:
+                column = columns[int(column_id.replace("#", "")) - 1]
+            except (IndexError, ValueError):
+                column = "name"
+            actions.edit(item_id, column)
         return "break"
 
     tree.bind("<Double-1>", edit_double_clicked_row)

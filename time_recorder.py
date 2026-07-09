@@ -505,16 +505,28 @@ def effective_duration_seconds(record: TimeRecord) -> float:
 def parse_edited_datetime(value: str, original: datetime) -> datetime:
     """Parse a displayed local time while preserving its original timezone."""
     clean_value = value.strip()
-    if clean_value in (format_datetime(original), format_display_datetime(original)):
+    if clean_value in (
+        format_datetime(original),
+        format_display_datetime(original),
+        format_table_time(original),
+    ):
         return original
     try:
-        if len(clean_value) == len("07-06 09:30:00"):
+        if ":" in clean_value and " " not in clean_value:
+            hour, minute = clean_value.split(":", 1)
+            parsed = original.replace(
+                hour=int(hour),
+                minute=int(minute),
+                second=0,
+                microsecond=0,
+            )
+        elif len(clean_value) == len("07-06 09:30:00"):
             parsed = datetime.strptime(clean_value, "%m-%d %H:%M:%S")
             parsed = parsed.replace(year=original.year)
         else:
             parsed = datetime.strptime(clean_value, "%Y-%m-%d %H:%M:%S")
     except ValueError as error:
-        raise ValueError("时间格式应为：月-日 时:分:秒。") from error
+        raise ValueError("时间格式应为：时:分、月-日 时:分:秒，或年-月-日 时:分:秒。") from error
     if original.tzinfo is not None:
         parsed = parsed.replace(tzinfo=original.tzinfo, fold=original.fold)
     return parsed
@@ -614,6 +626,7 @@ class TimeRecorderApp:
         self.tag_cell_data: dict[str, Tuple[str, str]] = {}
         self.tag_cell_labels: dict[str, tk.Label] = {}
         self._tag_cell_refresh_after_id: Optional[str] = None
+        self.inline_time_editor: Optional[tk.Entry] = None
         self.tag_var.trace_add("write", self._apply_known_tag_color)
         self._bind_tag_cell_refresh()
 
@@ -1311,12 +1324,106 @@ class TimeRecorderApp:
         self._render_tag_summary(day_records, summarize_records_by_tag(day_records))
         self._schedule_tag_cell_refresh()
 
-    def edit_record(self, record_id: str) -> None:
+    def edit_record(self, record_id: str, column: str = "name") -> None:
         if not is_record_item_id(record_id):
+            return
+        if column in {"start", "end"}:
+            self._start_inline_time_edit(record_id, column)
             return
         self._run_action(
             "修改记录",
             lambda: self._edit_record(int(record_id)),
+        )
+
+    def _start_inline_time_edit(self, record_id: str, column: str) -> None:
+        self._close_inline_time_editor()
+        record = self.store.get_record(int(record_id))
+        if record is None:
+            messagebox.showwarning(APP_TITLE, "记录不存在或已被删除。", parent=self.root)
+            return
+
+        bbox = self.tree.bbox(record_id, column)
+        if not bbox:
+            self.tree.see(record_id)
+            self.root.update_idletasks()
+            bbox = self.tree.bbox(record_id, column)
+        if not bbox:
+            return
+
+        x, y, width, height = bbox
+        original_value = format_table_time(
+            record.start_time if column == "start" else record.end_time
+        )
+        editor = tk.Entry(
+            self.tree,
+            bd=1,
+            relief="solid",
+            font=("Microsoft YaHei", 10),
+            bg="#FFFFFF",
+            fg="#111827",
+        )
+        editor.insert(0, original_value)
+        editor.select_range(0, tk.END)
+        editor.place(x=x + 1, y=y + 1, width=max(20, width - 2), height=max(20, height - 2))
+        editor.focus_set()
+        self.inline_time_editor = editor
+
+        finished = False
+
+        def finish(save: bool) -> str:
+            nonlocal finished
+            if finished:
+                return "break"
+            finished = True
+            value = editor.get()
+            self._close_inline_time_editor()
+            if save:
+                self._run_action(
+                    "修改记录",
+                    lambda: self._save_inline_time_edit(int(record_id), column, value),
+                )
+            return "break"
+
+        editor.bind("<Return>", lambda _event: finish(True))
+        editor.bind("<FocusOut>", lambda _event: finish(True))
+        editor.bind("<Escape>", lambda _event: finish(False))
+
+    def _close_inline_time_editor(self) -> None:
+        if self.inline_time_editor is not None:
+            editor = self.inline_time_editor
+            self.inline_time_editor = None
+            editor.destroy()
+
+    def _save_inline_time_edit(self, record_id: int, column: str, value: str) -> None:
+        record = self.store.get_record(record_id)
+        if record is None:
+            raise ValueError("记录不存在或已被删除。")
+        start_time = record.start_time
+        end_time = record.end_time
+        if column == "start":
+            start_time = parse_edited_datetime(value, record.start_time)
+        else:
+            end_time = parse_edited_datetime(value, record.end_time)
+
+        updated = self.store.update_record(
+            record_id,
+            record.name,
+            start_time,
+            end_time,
+            record.tag_name,
+            record.tag_color,
+            record.note,
+        )
+        self._refresh_records()
+        item_id = str(updated.record_id)
+        if self.tree.exists(item_id):
+            self.tree.selection_set(item_id)
+            self.tree.see(item_id)
+        self.status_var.set(
+            "已修改“{}”（{}）。".format(
+                updated.name,
+                format_duration(updated.duration_seconds),
+            )
         )
 
     def _edit_record(self, record_id: int) -> None:
