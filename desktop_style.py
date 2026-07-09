@@ -290,8 +290,8 @@ def _configure_theme(root: tk.Tk) -> None:
     )
     style.map(
         "Treeview",
-        background=[("selected", "#E5E7EB")],
-        foreground=[("selected", "#000000")],
+        background=[("selected", PANEL)],
+        foreground=[("selected", TEXT)],
     )
     style.configure(
         "Treeview.Heading",
@@ -650,7 +650,7 @@ def build_desktop(
     def edit_double_clicked_row(event: tk.Event) -> str:
         item_id = tree.identify_row(event.y)
         column_id = tree.identify_column(event.x)
-        if item_id:
+        if item_id and not item_id.startswith("separator:"):
             try:
                 column = columns[int(column_id.replace("#", "")) - 1]
             except (IndexError, ValueError):

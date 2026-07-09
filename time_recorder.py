@@ -28,12 +28,12 @@ UNTAGGED_LABEL = "未标记"
 UNTAGGED_COLOR = "#E5E7EB"
 RESET_MARKER_NAME = "-"
 RESET_MARKER_LEGACY_NAMES = {"重新设置起点"}
-RESET_MARKER_NOTE = "reset_start"
+RESET_MARKER_NOTE = ""
 SEPARATOR_PREFIX = "separator:"
 TIME_BUCKETS = (
-    ("morning", "上午 00:00-12:00", 0, 12),
-    ("afternoon", "下午 12:00-18:00", 12, 18),
-    ("evening", "晚上 18:00-24:00", 18, 24),
+    ("morning", "上午", 0, 12),
+    ("afternoon", "下午", 12, 18),
+    ("evening", "晚上", 18, 24),
 )
 
 
@@ -590,6 +590,7 @@ class TimeRecorderApp:
         self.status_var = tk.StringVar()
         self.tag_colors: dict[str, str] = {}
         self.hidden_tags = self.store.get_hidden_tags()
+        self.collapsed_buckets: set[str] = set()
         self.current_date = datetime.now().astimezone().date()
         self._busy = False
         self._closing = False
@@ -625,6 +626,7 @@ class TimeRecorderApp:
         self.action_buttons = widgets.action_buttons
         self.tag_cell_data: dict[str, Tuple[str, str]] = {}
         self.tag_cell_labels: dict[str, tk.Label] = {}
+        self.bucket_record_ids: dict[str, List[str]] = {}
         self._tag_cell_refresh_after_id: Optional[str] = None
         self.inline_time_editor: Optional[tk.Entry] = None
         self.tag_var.trace_add("write", self._apply_known_tag_color)
@@ -640,11 +642,9 @@ class TimeRecorderApp:
         self.tree.configure(yscrollcommand=self._set_tree_scrollbar)
         self.tree.bind("<Configure>", self._schedule_tag_cell_refresh, add="+")
         self.tree.bind("<MouseWheel>", self._schedule_tag_cell_refresh, add="+")
-        self.tree.bind("<ButtonRelease-1>", self._schedule_tag_cell_refresh, add="+")
         self.tree.bind("<KeyRelease-Up>", self._schedule_tag_cell_refresh, add="+")
         self.tree.bind("<KeyRelease-Down>", self._schedule_tag_cell_refresh, add="+")
         self.tree.bind("<Delete>", self._delete_selected_from_keyboard, add="+")
-        self.tree.bind("<<TreeviewSelect>>", self._schedule_tag_cell_refresh, add="+")
 
     def _set_tree_scrollbar(self, first: str, last: str) -> None:
         self.scrollbar.set(first, last)
@@ -853,7 +853,7 @@ class TimeRecorderApp:
                 )
                 label.bind(
                     "<Button-1>",
-                    lambda _event, value=item_id: self._select_tag_cell_row(value),
+                    lambda _event: "break",
                 )
                 label.bind(
                     "<Double-1>",
@@ -874,7 +874,6 @@ class TimeRecorderApp:
     def _select_tag_cell_row(self, item_id: str) -> str:
         if self.tree.exists(item_id):
             self.tree.focus(item_id)
-            self.tree.selection_set(item_id)
             self._schedule_tag_cell_refresh()
         return "break"
 
@@ -892,6 +891,56 @@ class TimeRecorderApp:
         self._run_action("删除记录", lambda: self._delete_selected(confirm=False))
         return "break"
 
+    def _toggle_separator_from_click(self, event: tk.Event) -> Optional[str]:
+        item_id = self.tree.identify_row(event.y)
+        if not item_id or not item_id.startswith(SEPARATOR_PREFIX):
+            return None
+        bucket_id = item_id[len(SEPARATOR_PREFIX):]
+        if bucket_id in self.collapsed_buckets:
+            self.collapsed_buckets.remove(bucket_id)
+            self._set_bucket_visibility(bucket_id, visible=True)
+        else:
+            self.collapsed_buckets.add(bucket_id)
+            self._set_bucket_visibility(bucket_id, visible=False)
+        self._update_separator_row(bucket_id)
+        self._schedule_tag_cell_refresh()
+        return "break"
+
+    def _bucket_label(self, bucket_id: str) -> str:
+        for current_id, label, _start, _end in TIME_BUCKETS:
+            if current_id == bucket_id:
+                return label
+        return bucket_id
+
+    def _update_separator_row(self, bucket_id: str) -> None:
+        item_id = "{}{}".format(SEPARATOR_PREFIX, bucket_id)
+        if not self.tree.exists(item_id):
+            return
+        prefix = "▸" if bucket_id in self.collapsed_buckets else "⌄"
+        self.tree.item(
+            item_id,
+            values=("{}  {}".format(prefix, self._bucket_label(bucket_id)), "", "", "", "", ""),
+        )
+
+    def _set_bucket_visibility(self, bucket_id: str, visible: bool) -> None:
+        item_ids = self.bucket_record_ids.get(bucket_id, [])
+        if visible:
+            separator_id = "{}{}".format(SEPARATOR_PREFIX, bucket_id)
+            if not self.tree.exists(separator_id):
+                return
+            insert_at = list(self.tree.get_children("")).index(separator_id) + 1
+            for offset, item_id in enumerate(item_ids):
+                if self.tree.exists(item_id):
+                    self.tree.move(item_id, "", insert_at + offset)
+            return
+
+        for item_id in item_ids:
+            label = self.tag_cell_labels.get(item_id)
+            if label is not None:
+                label.place_forget()
+            if self.tree.exists(item_id):
+                self.tree.detach(item_id)
+
     def _insert_separator_row(self, bucket_id: str, label: str) -> None:
         separator_tag = "time_separator"
         self.tree.tag_configure(
@@ -899,15 +948,17 @@ class TimeRecorderApp:
             background="#F8FAFC",
             foreground="#334155",
         )
+        self.tree.tag_bind(separator_tag, "<Button-1>", self._toggle_separator_from_click)
+        prefix = "▸" if bucket_id in self.collapsed_buckets else "⌄"
         self.tree.insert(
             "",
             tk.END,
             iid="{}{}".format(SEPARATOR_PREFIX, bucket_id),
-            values=("⌄  {}".format(label), "", "", "", "", ""),
+            values=("{}  {}".format(prefix, label), "", "", "", "", ""),
             tags=(separator_tag,),
         )
 
-    def _insert_record_row(self, record: TimeRecord) -> None:
+    def _insert_record_row(self, record: TimeRecord) -> str:
         item_id = str(record.record_id)
         row_tag = "record_even" if len(self.tag_cell_data) % 2 else "record_odd"
         self.tree.tag_configure("record_odd", background="#FFFFFF")
@@ -930,6 +981,7 @@ class TimeRecorderApp:
             ),
             tags=(row_tag,),
         )
+        return item_id
 
     def _render_tag_summary(
         self,
@@ -1308,6 +1360,7 @@ class TimeRecorderApp:
             label.destroy()
         self.tag_cell_labels.clear()
         self.tag_cell_data.clear()
+        self.bucket_record_ids.clear()
         self.tree.delete(*self.tree.get_children())
         records = self.store.list_records()
         self._refresh_tags(records)
@@ -1319,8 +1372,13 @@ class TimeRecorderApp:
         if day_records:
             for bucket_id, label, _start, _end in TIME_BUCKETS:
                 self._insert_separator_row(bucket_id, label)
+                self.bucket_record_ids[bucket_id] = []
                 for record in records_by_bucket[bucket_id]:
-                    self._insert_record_row(record)
+                    self.bucket_record_ids[bucket_id].append(
+                        self._insert_record_row(record)
+                    )
+                if bucket_id in self.collapsed_buckets:
+                    self._set_bucket_visibility(bucket_id, visible=False)
         self._render_tag_summary(day_records, summarize_records_by_tag(day_records))
         self._schedule_tag_cell_refresh()
 
@@ -1417,7 +1475,6 @@ class TimeRecorderApp:
         self._refresh_records()
         item_id = str(updated.record_id)
         if self.tree.exists(item_id):
-            self.tree.selection_set(item_id)
             self.tree.see(item_id)
         self.status_var.set(
             "已修改“{}”（{}）。".format(
@@ -1451,7 +1508,6 @@ class TimeRecorderApp:
             self._refresh_records()
             item_id = str(updated.record_id)
             if self.tree.exists(item_id):
-                self.tree.selection_set(item_id)
                 self.tree.see(item_id)
             self.status_var.set(
                 "已修改“{}”（{}）。".format(
