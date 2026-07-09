@@ -214,6 +214,36 @@ class DatePageLogicTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_reset_start_uses_edited_latest_record_end_time(self) -> None:
+        start_at = datetime(2026, 7, 6, 8, 0, tzinfo=timezone.utc)
+        original_end = datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc)
+        edited_end = datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc)
+        reset_at = datetime(2026, 7, 6, 11, 0, tzinfo=timezone.utc)
+        with TemporaryDirectory() as directory:
+            store = TimeRecordStore(Path(directory) / "records.db")
+            try:
+                store.set_previous_click(start_at)
+                work_record = store.record_click("work", original_end)
+                self.assertIsNotNone(work_record)
+
+                store.update_record(
+                    work_record.record_id,
+                    work_record.name,
+                    work_record.start_time,
+                    edited_end,
+                    work_record.tag_name,
+                    work_record.tag_color,
+                    work_record.note,
+                )
+                reset_record = store.record_reset_start(reset_at)
+
+                self.assertEqual(store.get_previous_click(), reset_at)
+                self.assertEqual(reset_record.start_time, edited_end)
+                self.assertEqual(reset_record.end_time, reset_at)
+                self.assertEqual(reset_record.duration_seconds, 7200.0)
+            finally:
+                store.close()
+
     def test_list_records_keeps_reset_marker_display_duration(self) -> None:
         clicked_at = datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc)
         with TemporaryDirectory() as directory:

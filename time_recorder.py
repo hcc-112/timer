@@ -281,7 +281,11 @@ class TimeRecordStore:
     ) -> TimeRecord:
         """Insert a marker interval and make its end the next interval start."""
         current_click = clicked_at or datetime.now().astimezone()
-        previous_click = self.get_previous_click() or current_click
+        previous_click = (
+            self.get_latest_record_end_time()
+            or self.get_previous_click()
+            or current_click
+        )
         duration_seconds = max(0.0, (current_click - previous_click).total_seconds())
         marker_color = UNTAGGED_COLOR
         with self.connection:
@@ -345,6 +349,18 @@ class TimeRecordStore:
         ).fetchone()
         return self._record_from_row(row) if row else None
 
+    def get_latest_record_end_time(self) -> Optional[datetime]:
+        row = self.connection.execute(
+            "SELECT end_time FROM time_records ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        return datetime.fromisoformat(str(row[0])) if row else None
+
+    def get_latest_record_id(self) -> Optional[int]:
+        row = self.connection.execute(
+            "SELECT id FROM time_records ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        return int(row[0]) if row else None
+
     @staticmethod
     def _record_from_row(row: Sequence[object]) -> TimeRecord:
         name = str(row[1])
@@ -385,6 +401,10 @@ class TimeRecordStore:
             or is_reset_marker_values(clean_name, clean_note)
         )
         duration_seconds = (end_time - start_time).total_seconds()
+        was_latest_record = (
+            existing_record is not None
+            and existing_record.record_id == self.get_latest_record_id()
+        )
         with self.connection:
             cursor = self.connection.execute(
                 """
@@ -404,6 +424,14 @@ class TimeRecordStore:
                     record_id,
                 ),
             )
+            if was_latest_record:
+                self.connection.execute(
+                    """
+                    INSERT INTO app_state(key, value) VALUES('previous_click', ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                    """,
+                    (end_time.isoformat(),),
+                )
         if cursor.rowcount == 0:
             raise ValueError("记录不存在或已被删除。")
 
