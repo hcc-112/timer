@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from time_recorder import (
     TimeRecord,
+    TimeRecorderApp,
     TimeRecordStore,
     effective_duration_seconds,
     format_table_duration,
@@ -16,6 +17,26 @@ from time_recorder import (
     summarize_records_by_tag,
     total_record_duration_seconds,
 )
+
+
+class FakeTree:
+    def __init__(self, root_items, detached_items):
+        self.root_items = list(root_items)
+        self.items = set(root_items) | set(detached_items)
+
+    def exists(self, item_id):
+        return item_id in self.items
+
+    def delete(self, *item_ids):
+        for item_id in item_ids:
+            if item_id not in self.items:
+                raise AssertionError("missing tree item {}".format(item_id))
+            self.items.remove(item_id)
+            if item_id in self.root_items:
+                self.root_items.remove(item_id)
+
+    def get_children(self):
+        return tuple(self.root_items)
 
 
 def make_record(
@@ -38,6 +59,16 @@ def make_record(
 
 
 class DatePageLogicTests(unittest.TestCase):
+    def test_clear_record_rows_deletes_detached_bucket_items(self) -> None:
+        app = object.__new__(TimeRecorderApp)
+        app.tree = FakeTree(["separator_morning", "2"], ["1"])
+        app.bucket_record_ids = {"morning": ["1", "2"]}
+
+        app._clear_record_rows()
+
+        self.assertEqual(app.tree.items, set())
+        self.assertEqual(app.bucket_record_ids, {})
+
     def test_table_time_omits_date(self) -> None:
         value = datetime(2026, 7, 6, 9, 5, 3, tzinfo=timezone.utc)
 
@@ -167,7 +198,7 @@ class DatePageLogicTests(unittest.TestCase):
         self.assertEqual(summaries["工作"].duration_seconds, 60.0)
         self.assertEqual(summaries["重置"].duration_seconds, 0.0)
 
-    def test_total_record_duration_uses_stored_durations(self) -> None:
+    def test_total_record_duration_uses_effective_durations(self) -> None:
         records = [
             make_record(
                 1,
@@ -177,7 +208,7 @@ class DatePageLogicTests(unittest.TestCase):
             ),
             TimeRecord(
                 record_id=2,
-                name="閲嶆柊璁剧疆璧风偣",
+                name="-",
                 start_time=datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc),
                 end_time=datetime(2026, 7, 6, 11, 0, tzinfo=timezone.utc),
                 duration_seconds=3600.0,
@@ -185,7 +216,7 @@ class DatePageLogicTests(unittest.TestCase):
             ),
         ]
 
-        self.assertEqual(total_record_duration_seconds(records), 3720.0)
+        self.assertEqual(total_record_duration_seconds(records), 120.0)
 
     def test_reset_marker_is_effectively_zero_even_with_stored_duration(self) -> None:
         record = TimeRecord(
@@ -199,7 +230,42 @@ class DatePageLogicTests(unittest.TestCase):
 
         self.assertEqual(effective_duration_seconds(record), 0.0)
         summaries = {summary.label: summary for summary in summarize_records_by_tag([record])}
-        self.assertEqual(summaries["未标记"].duration_seconds, 86400.0)
+        self.assertEqual(summaries["未标记"].duration_seconds, 0.0)
+
+    def test_delete_records_resets_previous_click_to_latest_remaining_end(self) -> None:
+        first_start = datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc)
+        first_end = datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc)
+        second_end = datetime(2026, 7, 6, 11, 0, tzinfo=timezone.utc)
+        with TemporaryDirectory() as directory:
+            store = TimeRecordStore(Path(directory) / "records.db")
+            try:
+                store.set_previous_click(first_start)
+                first_record = store.record_click("first", first_end)
+                second_record = store.record_click("second", second_end)
+
+                self.assertIsNotNone(first_record)
+                self.assertIsNotNone(second_record)
+                store.delete_records([second_record.record_id])
+
+                self.assertEqual(store.get_previous_click(), first_end)
+            finally:
+                store.close()
+
+    def test_delete_records_clears_previous_click_when_no_records_remain(self) -> None:
+        start_at = datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc)
+        end_at = datetime(2026, 7, 6, 10, 0, tzinfo=timezone.utc)
+        with TemporaryDirectory() as directory:
+            store = TimeRecordStore(Path(directory) / "records.db")
+            try:
+                store.set_previous_click(start_at)
+                record = store.record_click("work", end_at)
+
+                self.assertIsNotNone(record)
+                store.delete_records([record.record_id])
+
+                self.assertIsNone(store.get_previous_click())
+            finally:
+                store.close()
 
     def test_record_reset_start_creates_zero_duration_marker(self) -> None:
         start_at = datetime(2026, 7, 6, 9, 0, tzinfo=timezone.utc)

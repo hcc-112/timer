@@ -452,6 +452,19 @@ class TimeRecordStore:
                 "DELETE FROM time_records WHERE id = ?",
                 ((record_id,) for record_id in record_ids),
             )
+            latest_end = self.get_latest_record_end_time()
+            if latest_end is None:
+                self.connection.execute(
+                    "DELETE FROM app_state WHERE key = 'previous_click'"
+                )
+            else:
+                self.connection.execute(
+                    """
+                    INSERT INTO app_state(key, value) VALUES('previous_click', ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                    """,
+                    (latest_end.isoformat(),),
+                )
 
     def close(self) -> None:
         self.connection.close()
@@ -486,11 +499,9 @@ def format_table_tag(record: TimeRecord) -> str:
 
 def is_reset_marker_values(name: str, note: str) -> bool:
     clean_name = name.strip()
-    clean_note = note.strip()
     return (
         clean_name == RESET_MARKER_NAME
         or clean_name in RESET_MARKER_LEGACY_NAMES
-        or clean_note == RESET_MARKER_NOTE
     )
 
 
@@ -556,7 +567,7 @@ def summarize_records_by_tag(records: Sequence[TimeRecord]) -> List[TagSummary]:
         color = record.tag_color.strip() or UNTAGGED_COLOR
         if label == UNTAGGED_LABEL:
             color = UNTAGGED_COLOR
-        duration_seconds = record.duration_seconds
+        duration_seconds = effective_duration_seconds(record)
         colors.setdefault(label, color)
         totals.setdefault(label, 0.0)
         if duration_seconds <= 0:
@@ -572,7 +583,7 @@ def summarize_records_by_tag(records: Sequence[TimeRecord]) -> List[TagSummary]:
 
 
 def total_record_duration_seconds(records: Sequence[TimeRecord]) -> float:
-    return sum(record.duration_seconds for record in records)
+    return sum(effective_duration_seconds(record) for record in records)
 
 
 def is_record_item_id(item_id: str) -> bool:
@@ -983,6 +994,18 @@ class TimeRecorderApp:
         )
         return item_id
 
+    def _clear_record_rows(self) -> None:
+        tracked_item_ids = [
+            item_id
+            for item_ids in self.bucket_record_ids.values()
+            for item_id in item_ids
+        ]
+        for item_id in tracked_item_ids:
+            if self.tree.exists(item_id):
+                self.tree.delete(item_id)
+        self.tree.delete(*self.tree.get_children())
+        self.bucket_record_ids.clear()
+
     def _render_tag_summary(
         self,
         day_records: Sequence[TimeRecord],
@@ -1068,7 +1091,7 @@ class TimeRecorderApp:
         add_stat_row("总时长", format_table_duration(total_seconds))
         bucket_totals = {bucket_id: 0.0 for bucket_id, _label, _start, _end in TIME_BUCKETS}
         for record in day_records:
-            bucket_totals[record_time_bucket(record)] += record.duration_seconds
+            bucket_totals[record_time_bucket(record)] += effective_duration_seconds(record)
         bucket_labels = {
             "morning": "上午时长",
             "afternoon": "下午时长",
@@ -1360,8 +1383,7 @@ class TimeRecorderApp:
             label.destroy()
         self.tag_cell_labels.clear()
         self.tag_cell_data.clear()
-        self.bucket_record_ids.clear()
-        self.tree.delete(*self.tree.get_children())
+        self._clear_record_rows()
         records = self.store.list_records()
         self._refresh_tags(records)
         self._refresh_date_label()
